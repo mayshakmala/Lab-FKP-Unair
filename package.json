@@ -1,0 +1,44 @@
+{
+  "name": "lab-fkp-unair",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "db:generate": "prisma generate",
+    "db:push": "prisma db push",
+    "db:migrate": "prisma migrate dev",
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mayshacutes/Lab-FKP-Unair.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/mayshacutes/Lab-FKP-Unair/issues"
+  },
+  "homepage": "https://github.com/mayshacutes/Lab-FKP-Unair#readme",
+  "dependencies": {
+    "@prisma/client": "^7.9.0",
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/node": "^26.1.1",
+    "@types/react": "^19.2.17",
+    "autoprefixer": "^10.5.4",
+    "mysql2": "^3.23.1",
+    "next": "^14.2.35",
+    "postcss": "^8.5.23",
+    "prisma": "^7.9.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwindcss": "^4.3.3"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3"
+  }
+}
