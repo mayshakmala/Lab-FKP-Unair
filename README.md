@@ -12,11 +12,27 @@ Sistem informasi peminjaman ruang dan alat laboratorium Fakultas Perikanan dan K
 - **Password Hashing**: bcryptjs
 - **UI Components**: Radix UI + Lucide Icons
 
+## 🔄 Alur Peminjaman
+
+Mengikuti empat formulir FPK. Setiap tahap mengirim notifikasi ke orang berikutnya dan ditandatangani secara digital.
+
+| Proses | Formulir | Urutan |
+|--------|----------|--------|
+| Lab untuk ujian, seminar, kuliah | 003/FPK/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → dicatat masuk/keluar → lab dikunci |
+| Lab untuk penelitian/praktikum | 014/PSPP/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → titip KTM/KTP di Kasubag → masuk/keluar tiap hari → tanda bukti selesai (pengguna dan petugas lab) → KTM/KTP dikembalikan |
+| Alat | 004/PPAL/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → titip KTM/KTP di Kasubag → penyerahan → pengembalian (peminjam dan petugas lab) → surat bebas pinjam → KTM/KTP dikembalikan |
+| Surat bebas pinjam | 015/SKBPAABL/SIP/2014 | Pemohon → petugas semua lab → Kasubag |
+
+- Pemohon eksternal boleh tanpa dosen FPK, jadi langsung ke Laboran.
+- Penjaga Lab mengawasi sampai 17.00, Satpam setelahnya. Keduanya bisa mencatat lab sudah dikunci.
+- Jadwal hari Sabtu dan Minggu diajukan minimal H-1. Libur nasional belum dikenali otomatis.
+- Wakil Dekan memantau semua proses, lalu menerima dan menandatangani laporan.
+
 ## 📋 Fitur Autentikasi
 
 ### Login (`/login`)
 - Toggle tab **Mahasiswa** | **Eksternal** dengan field NIM/NIP/NIK
-- Link **"Masuk sebagai Staf"** untuk akses Laboran, Satpam, Kasubag Sarpras, Penjaga Lab, Wadek
+- Link **"Masuk sebagai staf"** untuk akses Dosen, Laboran, Satpam, Kasubag Sarpras, Penjaga Lab, Wadek
 - Show/hide password
 - Loading state & error handling
 - Redirect otomatis ke dashboard sesuai role
@@ -37,6 +53,7 @@ Semua route `/dashboard/*` diproteksi berdasarkan role:
 |------|-------|
 | MAHASISWA | `/dashboard/mahasiswa` |
 | EKSTERNAL | `/dashboard/eksternal` |
+| DOSEN | `/dashboard/dosen` |
 | LABORAN | `/dashboard/laboran` |
 | SATPAM | `/dashboard/satpam` |
 | KASUBAG_SARPRAS | `/dashboard/kasubag-sarpras` |
@@ -46,7 +63,8 @@ Semua route `/dashboard/*` diproteksi berdasarkan role:
 Akses lintas role diblokir dan di-redirect ke `/login`.
 
 ### Akun Staf (Seed Script)
-Akun staf **tidak bisa mendaftar sendiri**, dibuat via seed script:
+Akun staf **tidak bisa mendaftar sendiri**. Akun dosen dan petugas lab dibuat Kasubag di menu **Dosen dan Petugas**. Akun awal dari seed script:
+- `dosen001` (contoh dosen pembimbing)
 - `laboran001` (Laboran)
 - `satpam001` (Satpam)
 - `kasubag001` (Kasubag Sarpras)
@@ -78,10 +96,10 @@ cp .env.example .env
 # 4. Generate Prisma Client
 npm run db:generate
 
-# 5. Run database migration (membuat file dev.db SQLite)
-npm run db:migrate
+# 5. Samakan database dengan schema (pakai db:push, bukan db:migrate)
+npm run db:push
 
-# 6. Seed akun staf
+# 6. Isi akun staf, lab, dan contoh alat
 npm run db:seed
 
 # 7. Jalankan development server
@@ -99,6 +117,9 @@ DATABASE_URL="file:./dev.db"
 # NextAuth
 NEXTAUTH_SECRET="your-super-secret-key-change-in-production-min-32-chars"
 NEXTAUTH_URL="http://localhost:3000"
+
+# Kunci segel tanda tangan digital. Jangan diganti setelah dipakai, karena surat lama akan terbaca tidak sah
+SIGNATURE_SECRET="string-acak-panjang-yang-lain"
 
 # Staff default password
 STAFF_DEFAULT_PASSWORD="staff123456"

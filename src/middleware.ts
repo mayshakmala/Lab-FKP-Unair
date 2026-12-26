@@ -4,6 +4,7 @@ import { NextResponse } from "next/server"
 const roleRoutes: Record<string, string[]> = {
   "/dashboard/mahasiswa": ["MAHASISWA"],
   "/dashboard/eksternal": ["EKSTERNAL"],
+  "/dashboard/dosen": ["DOSEN"],
   "/dashboard/laboran": ["LABORAN"],
   "/dashboard/satpam": ["SATPAM"],
   "/dashboard/kasubag-sarpras": ["KASUBAG_SARPRAS"],
@@ -43,6 +44,7 @@ export const config = {
     "/dashboard",
     "/dashboard/mahasiswa/:path*",
     "/dashboard/eksternal/:path*",
+    "/dashboard/dosen/:path*",
     "/dashboard/laboran/:path*",
     "/dashboard/satpam/:path*",
     "/dashboard/kasubag-sarpras/:path*",

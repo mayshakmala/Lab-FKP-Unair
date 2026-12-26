@@ -5,6 +5,15 @@ const prisma = new PrismaClient()
 
 const staffAccounts = [
   {
+    username: "dosen001",
+    name: "Dosen Pembimbing",
+    email: "dosen@fpk.unair.ac.id",
+    phone: "081234567895",
+    role: "DOSEN",
+    institution: "Fakultas Perikanan dan Kelautan",
+    isFPK: true,
+  },
+  {
     username: "laboran001",
     name: "Pak Laboran",
     email: "laboran@fpk.unair.ac.id",
@@ -61,12 +70,13 @@ const labs = [
   { code: "C-401", name: "Laboratorium Mikrobiologi" },
 ]
 
-// Jumlah unit masih data contoh. Sesuaikan dengan inventaris asli.
+// Jumlah unit dan lab tempatnya masih data contoh. Sesuaikan dengan inventaris asli.
 const equipmentList = [
   {
     name: "Mikroskop Binokuler",
     category: "Peralatan optik",
     prefix: "MKS",
+    lab: "B-205",
     total: 8,
     photoUrl:
       "https://images.unsplash.com/photo-1602052577122-f73b9710adba?auto=format&fit=crop&w=700&q=80",
@@ -75,6 +85,7 @@ const equipmentList = [
     name: "Gelas Beker 500 ml",
     category: "Peralatan gelas",
     prefix: "GLB",
+    lab: "B-205",
     total: 24,
     photoUrl:
       "https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?auto=format&fit=crop&w=700&q=80",
@@ -83,6 +94,7 @@ const equipmentList = [
     name: "Timbangan Analitik",
     category: "Pengukuran",
     prefix: "TMB",
+    lab: "B-205",
     total: 4,
     photoUrl:
       "https://images.unsplash.com/photo-1581093458791-9d42e3cbd0e0?auto=format&fit=crop&w=700&q=80",
@@ -91,6 +103,7 @@ const equipmentList = [
     name: "pH Meter Digital",
     category: "Pengukuran",
     prefix: "PHM",
+    lab: "B-205",
     total: 10,
     photoUrl:
       "https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=700&q=80",
@@ -99,6 +112,7 @@ const equipmentList = [
     name: "Serok Ikan",
     category: "Budidaya Perairan",
     prefix: "SRK",
+    lab: "B-103",
     total: 12,
     photoUrl:
       "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=700&q=80",
@@ -140,12 +154,17 @@ async function main() {
   }
   console.log(`✅ ${labs.length} lab siap`)
 
-  for (const { prefix, total, ...data } of equipmentList) {
+  for (const { prefix, total, lab, ...data } of equipmentList) {
     const equipment = await prisma.equipment.upsert({
       where: { name: data.name },
       update: {},
       create: data,
     })
+    // Data lama belum punya lab. Yang sudah diatur Laboran tidak diubah.
+    if (!equipment.labId) {
+      const { id: labId } = await prisma.lab.findUniqueOrThrow({ where: { code: lab } })
+      await prisma.equipment.update({ where: { id: equipment.id }, data: { labId } })
+    }
 
     for (let i = 1; i <= total; i++) {
       const code = `${prefix}-${String(i).padStart(3, "0")}`

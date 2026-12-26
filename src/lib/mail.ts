@@ -52,3 +52,38 @@ export async function sendOtpEmail(to: string, name: string, code: string) {
 
   return true
 }
+
+const escapeHtml = (text: string) =>
+  text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+
+export async function sendNoticeEmail(
+  to: string,
+  name: string,
+  title: string,
+  body: string,
+  path: string
+) {
+  if (!isMailConfigured()) return false
+  const url = new URL(path, process.env.NEXTAUTH_URL || "http://localhost:3000").href
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
+  })
+  await transporter.sendMail({
+    from,
+    to,
+    subject: `${title} - Laboratorium FPK`,
+    text: `Halo ${name},\n\n${body}\n\nBuka: ${url}`,
+    html: `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; color: #10233f;">
+        <h2 style="color: #14376f;">${escapeHtml(title)}</h2>
+        <p>Halo ${escapeHtml(name)},</p>
+        <p>${escapeHtml(body)}</p>
+        <p><a href="${url}" style="color: #14376f; font-weight: 700;">Buka di Sistem Laboratorium FPK</a></p>
+      </div>
+    `,
+  })
+  return true
+}

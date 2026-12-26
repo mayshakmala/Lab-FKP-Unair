@@ -42,7 +42,6 @@ export default function ForgotPasswordPage() {
     <main className="auth-page">
       <section className="auth-card">
         <Logo />
-        <div className="eyebrow">LUPA KATA SANDI</div>
         <h1>Atur ulang kata sandi</h1>
         <p className="muted">
           Masukkan NIM/NIP atau email yang terdaftar. Kami akan mengirimkan kode
@@ -69,7 +68,7 @@ export default function ForgotPasswordPage() {
         <div className="auth-links">
           <span>Ingat kata sandi Anda?</span>
           <button type="button" onClick={() => router.push("/login")}>
-            Kembali ke Login
+            Kembali ke halaman masuk
           </button>
         </div>
       </section>

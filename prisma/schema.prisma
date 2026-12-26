@@ -21,18 +21,29 @@ model User {
   idCardPath   String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
+  address      String?
+  nip          String? // NIP/NIK staf dan dosen, tercetak di bawah tanda tangan
+  signature    String? // path SVG tanda tangan tersimpan, dipakai ulang saat menandatangani
 
   passwordResetOtps PasswordResetOtp[]
 
-  roomBookings      RoomBooking[]     @relation("BookingApplicant")
-  laboranBookings   RoomBooking[]     @relation("BookingLaboran")
-  kasubagBookings   RoomBooking[]     @relation("BookingKasubag")
-  loans             Loan[]            @relation("LoanApplicant")
-  laboranLoans      Loan[]            @relation("LoanLaboran")
-  kasubagLoans      Loan[]            @relation("LoanKasubag")
-  handedOverLoans   Loan[]            @relation("LoanHandover")
-  clearanceRequests ClearanceLetter[] @relation("ClearanceApplicant")
-  decidedClearances ClearanceLetter[] @relation("ClearanceDecider")
+  roomBookings      RoomBooking[]       @relation("BookingApplicant")
+  dosenBookings     RoomBooking[]       @relation("BookingDosen")
+  laboranBookings   RoomBooking[]       @relation("BookingLaboran")
+  kasubagBookings   RoomBooking[]       @relation("BookingKasubag")
+  loans             Loan[]              @relation("LoanApplicant")
+  dosenLoans        Loan[]              @relation("LoanDosen")
+  officerLabs       Lab[]
+  labLocks          LabLock[]
+  laboranLoans      Loan[]              @relation("LoanLaboran")
+  kasubagLoans      Loan[]              @relation("LoanKasubag")
+  handedOverLoans   Loan[]              @relation("LoanHandover")
+  clearanceRequests ClearanceLetter[]   @relation("ClearanceApplicant")
+  decidedClearances ClearanceLetter[]   @relation("ClearanceDecider")
+  visitLogs         RoomVisitLog[]
+  signatures        DocumentSignature[]
+  notifications     Notification[]
+  acceptedReports   Report[]
 
   @@map("users")
 }
@@ -55,18 +66,39 @@ model PasswordResetOtp {
 // ---------- LAB & PEMINJAMAN RUANG ----------
 
 model Lab {
-  id       Int     @id @default(autoincrement())
-  code     String  @unique // contoh: B-205
-  name     String
-  isActive Boolean @default(true)
+  id        Int     @id @default(autoincrement())
+  code      String  @unique // contoh: B-205
+  name      String
+  isActive  Boolean @default(true)
+  officerId Int? // petugas lab. Kosong berarti semua Laboran boleh memproses
 
-  bookings RoomBooking[]
+  officer   User?         @relation(fields: [officerId], references: [id])
+  bookings  RoomBooking[]
+  equipment Equipment[]
+  loans     Loan[]
+  locks     LabLock[]
 
   @@map("labs")
 }
 
-// status: PENDING_LABORAN -> PENDING_KASUBAG -> DISETUJUI
-//         atau DITOLAK | DIBATALKAN | SELESAI
+// Catatan lab dikunci. Dianggap terbuka lagi begitu ada yang tercatat masuk.
+model LabLock {
+  id      Int      @id @default(autoincrement())
+  labId   Int
+  staffId Int
+  at      DateTime @default(now())
+
+  lab   Lab  @relation(fields: [labId], references: [id])
+  staff User @relation(fields: [staffId], references: [id])
+
+  @@index([labId, at])
+  @@map("lab_locks")
+}
+
+// status: PENDING_DOSEN -> PENDING_LABORAN -> PENDING_KASUBAG -> DISETUJUI -> SELESAI
+//         Kegiatan akademik selesai saat tercatat keluar. Penelitian/praktikum
+//         selesai setelah lab diperiksa petugas (tanda bukti selesai).
+//         atau DITOLAK | DIBATALKAN | KEDALUWARSA
 model RoomBooking {
   id           Int       @id @default(autoincrement())
   number       String    @unique // USE/FPK/2026/10/0001
@@ -74,11 +106,14 @@ model RoomBooking {
   labId        Int
   startAt      DateTime
   endAt        DateTime
-  purpose      String
+  purpose      String    @default("") // keterangan tambahan
   isAfterHours Boolean   @default(false) // dihitung server: lewat 17.00
-  activityType String? // wajib jika isAfterHours
-  activityName String? // wajib jika isAfterHours
-  status       String    @default("PENDING_LABORAN")
+  activityType String? // lihat ACTIVITY_TYPES di src/lib/booking.ts
+  activityName String? // judul atau mata kuliah
+  status       String    @default("PENDING_DOSEN")
+  dosenId      Int? // dosen pembimbing/pengajar. Kosong hanya untuk pemohon eksternal
+  dosenAt      DateTime?
+  idCardHeld   Boolean   @default(false) // KTM/KTP dititipkan di Kasubag (penelitian/praktikum)
   laboranId    Int? // tahap 1: Laboran yang memutuskan
   laboranAt    DateTime?
   kasubagId    Int? // tahap 2: Kasubag yang memutuskan
@@ -88,10 +123,12 @@ model RoomBooking {
   updatedAt    DateTime  @updatedAt
 
   applicant User                @relation("BookingApplicant", fields: [applicantId], references: [id])
+  dosen     User?               @relation("BookingDosen", fields: [dosenId], references: [id])
   laboran   User?               @relation("BookingLaboran", fields: [laboranId], references: [id])
   kasubag   User?               @relation("BookingKasubag", fields: [kasubagId], references: [id])
   lab       Lab                 @relation(fields: [labId], references: [id])
   members   RoomBookingMember[]
+  visits    RoomVisitLog[]
 
   @@index([labId, startAt, endAt]) // untuk cek jadwal bentrok
   @@index([applicantId])
@@ -111,6 +148,22 @@ model RoomBookingMember {
   @@map("room_booking_members")
 }
 
+// Catatan masuk/keluar lab oleh Penjaga Lab (s.d. 17.00) atau Satpam (setelahnya)
+model RoomVisitLog {
+  id        Int      @id @default(autoincrement())
+  bookingId Int
+  type      String // MASUK | KELUAR
+  note      String?
+  staffId   Int
+  at        DateTime @default(now())
+
+  booking RoomBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  staff   User        @relation(fields: [staffId], references: [id])
+
+  @@index([bookingId])
+  @@map("room_visit_logs")
+}
+
 // ---------- ALAT & PEMINJAMAN ALAT ----------
 
 // Stok tidak disimpan sebagai angka, tapi dihitung dari EquipmentUnit
@@ -119,7 +172,9 @@ model Equipment {
   name     String  @unique
   category String
   photoUrl String?
+  labId    Int?
 
+  lab       Lab?            @relation(fields: [labId], references: [id])
   units     EquipmentUnit[]
   loanItems LoanItem[]
 
@@ -133,16 +188,17 @@ model EquipmentUnit {
   equipmentId Int
   condition   String @default("BAIK")
 
-  equipment Equipment      @relation(fields: [equipmentId], references: [id])
+  equipment Equipment         @relation(fields: [equipmentId], references: [id])
   loanUnits LoanItemUnit[]
+  checkIns  LoanCheckInUnit[]
 
   @@index([equipmentId])
   @@map("equipment_units")
 }
 
 // type: HARIAN | PENELITIAN
-// status: PENDING_LABORAN -> PENDING_KASUBAG -> DISETUJUI -> DIGUNAKAN -> SELESAI
-//         atau DITOLAK | DIBATALKAN | BELUM_LENGKAP
+// status: PENDING_DOSEN -> PENDING_LABORAN -> PENDING_KASUBAG -> DISETUJUI -> DIGUNAKAN -> SELESAI
+//         atau DITOLAK | DIBATALKAN | KEDALUWARSA | BELUM_LENGKAP
 model Loan {
   id             Int       @id @default(autoincrement())
   number         String    @unique // LOAN/FPK/2026/10/0001
@@ -151,9 +207,13 @@ model Loan {
   isWalkIn       Boolean   @default(false)
   walkInName     String?
   walkInIdentity String?
+  purpose        String    @default("")
   startAt        DateTime
   endAt          DateTime
-  status         String    @default("PENDING_LABORAN")
+  status         String    @default("PENDING_DOSEN")
+  labId          Int? // semua alat dalam satu formulir berasal dari satu lab
+  dosenId        Int?
+  dosenAt        DateTime?
   laboranId      Int? // tahap 1: Laboran yang memutuskan
   laboranAt      DateTime?
   kasubagId      Int? // tahap 2: Kasubag yang memutuskan
@@ -161,13 +221,16 @@ model Loan {
   rejectReason   String?
   handedOverById Int?
   handedOverAt   DateTime?
-  idCardHeld     Boolean   @default(false) // KTM/KTP sedang dititipkan
+  idCardHeld     Boolean   @default(false) // KTM/KTP dititipkan di Kasubag, atau di Laboran untuk walk-in
   returnedAt     DateTime?
   issueNote      String? // wajib jika BELUM_LENGKAP
+  resolvedNote   String? // bagaimana masalah diselesaikan
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
   applicant    User?         @relation("LoanApplicant", fields: [applicantId], references: [id])
+  dosen        User?         @relation("LoanDosen", fields: [dosenId], references: [id])
+  lab          Lab?          @relation(fields: [labId], references: [id])
   laboran      User?         @relation("LoanLaboran", fields: [laboranId], references: [id])
   kasubag      User?         @relation("LoanKasubag", fields: [kasubagId], references: [id])
   handedOverBy User?         @relation("LoanHandover", fields: [handedOverById], references: [id])
@@ -232,15 +295,28 @@ model LoanCheckIn {
   date      String // YYYY-MM-DD, waktu Asia/Jakarta
   checkedAt DateTime @default(now())
 
-  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  loan  Loan              @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  units LoanCheckInUnit[]
 
   @@unique([loanId, date])
   @@map("loan_check_ins")
 }
 
+// Unit yang dipakai pada hari check-in. Unit lain dilepas untuk hari itu saja.
+model LoanCheckInUnit {
+  checkInId Int
+  unitId    Int
+
+  checkIn LoanCheckIn   @relation(fields: [checkInId], references: [id], onDelete: Cascade)
+  unit    EquipmentUnit @relation(fields: [unitId], references: [id])
+
+  @@id([checkInId, unitId])
+  @@map("loan_check_in_units")
+}
+
 // ---------- SURAT BEBAS PINJAM ----------
 
-// status: PENDING | DISETUJUI | DITOLAK
+// status: PENDING (petugas semua lab) -> PENDING_KASUBAG -> DISETUJUI, atau DITOLAK
 model ClearanceLetter {
   id           Int       @id @default(autoincrement())
   number       String?   @unique // diisi saat disetujui
@@ -258,4 +334,61 @@ model ClearanceLetter {
 
   @@index([applicantId])
   @@map("clearance_letters")
+}
+
+// ---------- TANDA TANGAN DIGITAL, NOTIFIKASI, LAPORAN ----------
+
+// docType: RUANG | ALAT | SURAT | LAPORAN
+// step: PEMOHON | DOSEN | LABORAN | KASUBAG | SERAH | KEMBALI_PEMOHON | KEMBALI | WADEK
+//       atau LAB-<id lab> untuk petugas tiap lab di surat bebas pinjam
+model DocumentSignature {
+  id             Int      @id @default(autoincrement())
+  docType        String
+  docId          Int
+  step           String
+  signerId       Int? // kosong untuk pemohon walk-in tanpa akun
+  signerName     String
+  signerIdentity String   @default("") // NIM/NIP/NIK saat menandatangani
+  strokes        String // path SVG
+  signedAt       DateTime
+  seal           String // HMAC atas isi dokumen saat ditandatangani
+
+  signer User? @relation(fields: [signerId], references: [id])
+
+  @@unique([docType, docId, step])
+  @@map("document_signatures")
+}
+
+model Notification {
+  id        Int       @id @default(autoincrement())
+  userId    Int
+  title     String
+  body      String
+  href      String
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+  @@map("notifications")
+}
+
+// Laporan yang sudah diterima dan ditandatangani Wakil Dekan.
+// `summary` menyimpan angka pada saat diterima, jadi tidak ikut berubah.
+model Report {
+  id           Int      @id @default(autoincrement())
+  number       String   @unique // LAP/FPK/2026/12/0001
+  kind         String // RUANG | ALAT
+  fromDate     String // YYYY-MM-DD
+  toDate       String // YYYY-MM-DD
+  labId        Int?
+  status       String?
+  summary      String // JSON
+  acceptedById Int
+  acceptedAt   DateTime @default(now())
+
+  acceptedBy User @relation(fields: [acceptedById], references: [id])
+
+  @@map("reports")
 }

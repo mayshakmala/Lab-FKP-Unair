@@ -122,11 +122,10 @@ export default function RegisterPage() {
         </div>
         <h1>Pendaftaran selesai</h1>
         <p>
-          Akun Anda telah dibuat. Anda sekarang dapat Login untuk mengajukan
-          Request layanan laboratorium.
+          Akun Anda sudah dibuat. Masuk untuk mulai mengajukan peminjaman.
         </p>
         <Button onClick={() => router.push("/login")}>
-          Lanjutkan ke Login
+          Masuk sekarang
         </Button>
       </main>
     )
@@ -137,11 +136,10 @@ export default function RegisterPage() {
       <header>
         <Logo />
         <Button variant="ghost" onClick={() => router.push("/login")}>
-          Kembali ke Login
+          Sudah punya akun? Masuk
         </Button>
       </header>
       <section className="register-card">
-        <div className="eyebrow">AKUN BARU</div>
         <h1>Buat akun Anda</h1>
         <p className="muted">
           Daftar untuk mengakses layanan laboratorium FPK.

@@ -1,5 +1,6 @@
 import { getServerSession } from "next-auth"
 import { authOptions } from "@/lib/auth"
+import { Suspense } from "react"
 import DashboardLayout from "@/components/layout/DashboardLayout"
 import type { Role } from "@/lib/lab"
 
@@ -18,7 +19,7 @@ export default async function RoleLayout({
       userName={session?.user?.name}
       userEmail={session?.user?.email}
     >
-      {children}
+      <Suspense>{children}</Suspense>
     </DashboardLayout>
   )
 }

@@ -1,6 +1,7 @@
 export type Role =
   | "MAHASISWA"
   | "EKSTERNAL"
+  | "DOSEN"
   | "LABORAN"
   | "KASUBAG_SARPRAS"
   | "PENJAGA_LAB"
@@ -29,6 +30,13 @@ export type IconName =
   | "lab"
   | "clipboard"
   | "certificate"
+  | "handover"
+  | "return"
+  | "pen"
+  | "print"
+  | "alert"
+  | "user"
+  | "back"
 
 export interface MenuItem {
   label: string
@@ -61,19 +69,28 @@ export const roleMeta: Record<
     base: "/dashboard/eksternal",
     menus: applicantMenus.map((m) => ({ ...m, href: menuHref("/dashboard/eksternal", m.section) })),
   },
+  DOSEN: {
+    label: "Dosen",
+    base: "/dashboard/dosen",
+    menus: [
+      { label: "Perlu Persetujuan", section: "", icon: "clipboard", href: "/dashboard/dosen" },
+      { label: "Mahasiswa Bimbingan", section: "pemantauan", icon: "users", href: "/dashboard/dosen/pemantauan" },
+    ],
+  },
   LABORAN: {
     label: "Laboran",
     base: "/dashboard/laboran",
     menus: [
       { label: "Dashboard", section: "", icon: "grid", href: "/dashboard/laboran" },
-      { label: "Menunggu Persetujuan", section: "persetujuan", icon: "file", href: "/dashboard/laboran/persetujuan" },
-      { label: "Pemantauan Peminjaman", section: "pemantauan", icon: "box", href: "/dashboard/laboran/pemantauan" },
+      { label: "Menunggu Persetujuan", section: "persetujuan", icon: "clipboard", href: "/dashboard/laboran/persetujuan" },
+      { label: "Penyerahan Alat", section: "penyerahan", icon: "handover", href: "/dashboard/laboran/penyerahan" },
+      { label: "Pengembalian", section: "pengembalian", icon: "return", href: "/dashboard/laboran/pengembalian" },
+      { label: "Peminjaman Walk-in", section: "walk-in", icon: "users", href: "/dashboard/laboran/walk-in" },
+      { label: "Check-in Penelitian", section: "check-in", icon: "check", href: "/dashboard/laboran/check-in" },
       { label: "Jadwal Ruangan", section: "jadwal", icon: "calendar", href: "/dashboard/laboran/jadwal" },
-      { label: "Peminjaman Walk-in", section: "walk-in", icon: "box", href: "/dashboard/laboran/walk-in" },
-      { label: "Pengembalian", section: "pengembalian", icon: "box", href: "/dashboard/laboran/pengembalian" },
       { label: "Inventaris", section: "inventaris", icon: "box", href: "/dashboard/laboran/inventaris" },
-      { label: "Check-in Penelitian", section: "check-in", icon: "calendar", href: "/dashboard/laboran/check-in" },
-      { label: "Laporan / Riwayat", section: "laporan", icon: "report", href: "/dashboard/laboran/laporan" },
+      { label: "Pemantauan", section: "pemantauan", icon: "eye", href: "/dashboard/laboran/pemantauan" },
+      { label: "Laporan", section: "laporan", icon: "report", href: "/dashboard/laboran/laporan" },
     ],
   },
   KASUBAG_SARPRAS: {
@@ -81,8 +98,12 @@ export const roleMeta: Record<
     base: "/dashboard/kasubag-sarpras",
     menus: [
       { label: "Dashboard", section: "", icon: "grid", href: "/dashboard/kasubag-sarpras" },
-      { label: "Menunggu Persetujuan", section: "persetujuan", icon: "file", href: "/dashboard/kasubag-sarpras/persetujuan" },
-      { label: "Riwayat Persetujuan", section: "riwayat", icon: "file", href: "/dashboard/kasubag-sarpras/riwayat" },
+      { label: "Menunggu Persetujuan", section: "persetujuan", icon: "clipboard", href: "/dashboard/kasubag-sarpras/persetujuan" },
+      { label: "Titipan KTM/KTP", section: "titipan", icon: "user", href: "/dashboard/kasubag-sarpras/titipan" },
+      { label: "Dosen dan Petugas", section: "akun", icon: "users", href: "/dashboard/kasubag-sarpras/akun" },
+      { label: "Riwayat Persetujuan", section: "riwayat", icon: "clock", href: "/dashboard/kasubag-sarpras/riwayat" },
+      { label: "Pemantauan", section: "pemantauan", icon: "eye", href: "/dashboard/kasubag-sarpras/pemantauan" },
+      { label: "Laporan", section: "laporan", icon: "report", href: "/dashboard/kasubag-sarpras/laporan" },
     ],
   },
   PENJAGA_LAB: {
@@ -90,7 +111,7 @@ export const roleMeta: Record<
     base: "/dashboard/penjaga-lab",
     menus: [
       { label: "Pengguna Lab Hari Ini", section: "", icon: "users", href: "/dashboard/penjaga-lab" },
-      { label: "Riwayat", section: "riwayat", icon: "file", href: "/dashboard/penjaga-lab/riwayat" },
+      { label: "Riwayat", section: "riwayat", icon: "clock", href: "/dashboard/penjaga-lab/riwayat" },
     ],
   },
   SATPAM: {
@@ -98,7 +119,7 @@ export const roleMeta: Record<
     base: "/dashboard/satpam",
     menus: [
       { label: "Pengguna Lab Malam Ini", section: "", icon: "users", href: "/dashboard/satpam" },
-      { label: "Riwayat", section: "riwayat", icon: "file", href: "/dashboard/satpam/riwayat" },
+      { label: "Riwayat", section: "riwayat", icon: "clock", href: "/dashboard/satpam/riwayat" },
     ],
   },
   WADEK: {
@@ -106,7 +127,7 @@ export const roleMeta: Record<
     base: "/dashboard/wadek",
     menus: [
       { label: "Dashboard", section: "", icon: "grid", href: "/dashboard/wadek" },
-      { label: "Seluruh Proses", section: "proses", icon: "file", href: "/dashboard/wadek/proses" },
+      { label: "Seluruh Proses", section: "proses", icon: "clipboard", href: "/dashboard/wadek/proses" },
       { label: "Laporan", section: "laporan", icon: "report", href: "/dashboard/wadek/laporan" },
     ],
   },
@@ -136,78 +157,3 @@ export function roleHome(role?: string | null) {
   if (!role) return "/login"
   return roleMeta[role as Role]?.base ?? "/login"
 }
-
-export const requests = [
-  {
-    no: "USE/FPK/2026/10/0001",
-    type: "Penggunaan ruang",
-    date: "12 Oktober 2026",
-    status: "Disetujui",
-  },
-  {
-    no: "LOAN/FPK/2026/10/0008",
-    type: "Peminjaman penelitian",
-    date: "14 Oktober–14 Desember 2026",
-    status: "Sedang Digunakan",
-  },
-  {
-    no: "LOAN/FPK/2026/10/0014",
-    type: "Peminjaman harian",
-    date: "18 Oktober 2026",
-    status: "Pending",
-  },
-  {
-    no: "USE/FPK/2026/09/0089",
-    type: "Penggunaan ruang",
-    date: "28 September 2026",
-    status: "Selesai",
-  },
-]
-
-export const equipment = [
-  {
-    name: "Mikroskop Binokuler",
-    cat: "Peralatan optik",
-    stock: "8 / 3 / 5",
-    photo:
-      "https://images.unsplash.com/photo-1602052577122-f73b9710adba?auto=format&fit=crop&w=700&q=80",
-  },
-  {
-    name: "Gelas Beker 500 ml",
-    cat: "Peralatan gelas",
-    stock: "24 / 8 / 16",
-    photo:
-      "https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?auto=format&fit=crop&w=700&q=80",
-  },
-  {
-    name: "Timbangan Analitik",
-    cat: "Pengukuran",
-    stock: "4 / 3 / 1",
-    photo:
-      "https://images.unsplash.com/photo-1581093458791-9d42e3cbd0e0?auto=format&fit=crop&w=700&q=80",
-  },
-  {
-    name: "pH Meter Digital",
-    cat: "Pengukuran",
-    stock: "10 / 4 / 6",
-    photo:
-      "https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=700&q=80",
-  },
-  {
-    name: "Serok Ikan",
-    cat: "Budidaya Perairan",
-    stock: "12 / 12 / 0",
-    photo:
-      "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=700&q=80",
-  },
-]
-
-export const labList = [
-  "Laboratorium Pendidikan Bioteknologi (A-106)",
-  "Laboratorium Nutrisi (B-101)",
-  "Laboratorium Pakan Alami (B-102)",
-  "Laboratorium Anatomi dan Budidaya (B-103)",
-  "Laboratorium Pengolahan Ikan (B-202)",
-  "Laboratorium Kimia dan Analisis (B-205)",
-  "Laboratorium Mikrobiologi (C-401)",
-]

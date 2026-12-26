@@ -1,6 +1,10 @@
-import { Fragment, type ReactNode } from "react"
-import { Icon, Logo } from "@/components/lab/icons"
-import { equipment, requests } from "@/lib/lab"
+"use client"
+
+import { useEffect, useRef, type ReactNode } from "react"
+import { Icon } from "@/components/lab/icons"
+import { statusMeta, type TrackNode } from "@/lib/flow"
+import { initials, type IconName } from "@/lib/lab"
+import { formatDateTime } from "@/lib/time"
 
 export function Button({
   children,
@@ -27,9 +31,13 @@ export function Button({
   )
 }
 
-export function Badge({ children }: { children: ReactNode }) {
-  const key = String(children).toLowerCase().replaceAll(" ", "-")
-  return <span className={`badge badge-${key}`}>{children}</span>
+export function StatusBadge({ status }: { status: string }) {
+  const meta = statusMeta[status] ?? { label: status, tone: "off" }
+  return <span className={`badge tone-${meta.tone}`}>{meta.label}</span>
+}
+
+export function Tag({ children }: { children: ReactNode }) {
+  return <span className="badge tone-off">{children}</span>
 }
 
 export function Field({
@@ -37,44 +45,133 @@ export function Field({
   value,
   type = "text",
   onChange,
-  name,
   placeholder,
   full = false,
   readOnly = false,
+  min,
+  max,
+  hint,
 }: {
   label: string
   value?: string
   type?: string
   onChange?: (value: string) => void
-  name?: string
   placeholder?: string
   full?: boolean
   readOnly?: boolean
+  min?: string
+  max?: string
+  hint?: string
 }) {
   return (
     <label className={`field${full ? " full" : ""}`}>
       <span>{label}</span>
-      {onChange ? (
-        <input
-          type={type}
-          name={name}
-          value={value ?? ""}
-          placeholder={placeholder}
-          readOnly={readOnly}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      ) : (
-        <input
-          type={type}
-          name={name}
-          defaultValue={value}
-          placeholder={placeholder}
-          readOnly={readOnly}
-        />
-      )}
+      <input
+        type={type}
+        value={value ?? ""}
+        placeholder={placeholder}
+        readOnly={readOnly || !onChange}
+        min={min}
+        max={max}
+        onChange={(e) => onChange?.(e.target.value)}
+      />
+      {hint && <small>{hint}</small>}
     </label>
   )
 }
+
+export function TextArea({
+  label,
+  value,
+  onChange,
+  placeholder,
+  maxLength = 1000,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  placeholder?: string
+  maxLength?: number
+}) {
+  return (
+    <label className="field full">
+      <span>{label}</span>
+      <textarea
+        value={value}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+      />
+    </label>
+  )
+}
+
+export function Select({
+  label,
+  value,
+  onChange,
+  options,
+  full = false,
+}: {
+  label: string
+  value: string
+  onChange: (value: string) => void
+  options: { value: string; label: string }[]
+  full?: boolean
+}) {
+  return (
+    <label className={`field${full ? " full" : ""}`}>
+      <span>{label}</span>
+      <select value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+export function PageHead({
+  title,
+  text,
+  children,
+}: {
+  title: string
+  text?: string
+  children?: ReactNode
+}) {
+  return (
+    <div className="page-heading">
+      <div>
+        <h2>{title}</h2>
+        {text && <p>{text}</p>}
+      </div>
+      {children && <div className="page-actions">{children}</div>}
+    </div>
+  )
+}
+
+export function Alert({
+  tone = "info",
+  icon,
+  children,
+}: {
+  tone?: "info" | "danger" | "success" | "warn"
+  icon?: IconName
+  children: ReactNode
+}) {
+  return (
+    <div className={`alert ${tone}`} role={tone === "danger" ? "alert" : "status"}>
+      <Icon name={icon ?? (tone === "success" ? "check" : tone === "info" ? "file" : "alert")} />
+      <div>{children}</div>
+    </div>
+  )
+}
+
+export const ErrorAlert = ({ message }: { message: string }) =>
+  message ? <Alert tone="danger">{message}</Alert> : null
 
 export function EmptyState({
   icon = "file",
@@ -82,15 +179,15 @@ export function EmptyState({
   description,
   action,
 }: {
-  icon?: string
+  icon?: IconName
   title: string
   description?: string
   action?: ReactNode
 }) {
   return (
     <div className="empty">
-      <div>
-        <Icon name={icon} />
+      <div className="empty-icon">
+        <Icon name={icon} size={24} />
       </div>
       <h3>{title}</h3>
       {description && <p>{description}</p>}
@@ -99,30 +196,70 @@ export function EmptyState({
   )
 }
 
-export function Stepper({ step, labels }: { step: number; labels: string[] }) {
+export function Skeleton({ rows = 3 }: { rows?: number }) {
   return (
-    <div className="stepper" aria-label={`Langkah ${step} dari ${labels.length}`}>
-      {labels.map((label, index) => (
-        <Fragment key={label}>
-          <div
-            className={
-              step > index + 1
-                ? "done"
-                : step === index + 1
-                  ? "active"
-                  : ""
-            }
-          >
-            <i>{step > index + 1 ? <Icon name="check" size={14} /> : index + 1}</i>
-            <span>
-              <small>Langkah {index + 1}</small>
-              {label}
-            </span>
-          </div>
-          {index < labels.length - 1 && <b className="stepper-line" />}
-        </Fragment>
+    <div className="skeleton" aria-busy="true" aria-label="Memuat">
+      {Array.from({ length: rows }, (_, i) => (
+        <i key={i} />
       ))}
     </div>
+  )
+}
+
+export function Stepper({ step, labels }: { step: number; labels: string[] }) {
+  return (
+    <ol className="stepper" aria-label={`Langkah ${step} dari ${labels.length}`}>
+      {labels.map((label, index) => (
+        <li
+          key={label}
+          className={step > index + 1 ? "done" : step === index + 1 ? "active" : ""}
+          aria-current={step === index + 1 ? "step" : undefined}
+        >
+          <i>{step > index + 1 ? <Icon name="check" size={14} /> : index + 1}</i>
+          <span>{label}</span>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+// Rute pengajuan dari pemohon sampai selesai. Tampilannya sama untuk semua peran.
+export function Track({ nodes, compact = false }: { nodes: TrackNode[]; compact?: boolean }) {
+  if (compact) {
+    const current =
+      nodes.find((n) => n.state === "fail") ??
+      nodes.find((n) => n.state === "now") ??
+      [...nodes].reverse().find((n) => n.state === "done")
+    return (
+      <span className="track-mini" title={nodes.map((n) => n.label).join(" → ")}>
+        <span aria-hidden="true">
+          {nodes.map((node, i) => (
+            <i key={i} className={node.state} />
+          ))}
+        </span>
+        <small>{current?.label}</small>
+      </span>
+    )
+  }
+  return (
+    <ol className="track">
+      {nodes.map((node, i) => (
+        <li key={i} className={node.state}>
+          <i>
+            {node.state === "done" ? (
+              <Icon name="check" size={13} />
+            ) : node.state === "fail" ? (
+              <Icon name="close" size={12} />
+            ) : null}
+          </i>
+          <div>
+            <strong>{node.label}</strong>
+            {node.note && <span>{node.note}</span>}
+            {node.at && <time dateTime={node.at}>{formatDateTime(node.at)}</time>}
+          </div>
+        </li>
+      ))}
+    </ol>
   )
 }
 
@@ -141,22 +278,20 @@ export function Member({
 }) {
   return (
     <div className="member">
-      <div className="avatar">
-        {name
-          .split(" ")
-          .map((part) => part[0])
-          .join("")
-          .slice(0, 2)}
-      </div>
+      <div className="avatar">{initials(name)}</div>
       <div>
         <strong>
-          {name} {lead && <Badge>Ketua Tim</Badge>}
+          {name} {lead && <Tag>Ketua tim</Tag>}
         </strong>
         <span>
           {idLabel} {id}
         </span>
       </div>
-      {!lead && onRemove && <button onClick={onRemove}>Hapus</button>}
+      {!lead && onRemove && (
+        <button type="button" className="link danger" onClick={onRemove}>
+          Hapus
+        </button>
+      )}
     </div>
   )
 }
@@ -165,248 +300,89 @@ export function Stat({
   label,
   value,
   note,
+  icon,
   tone = "navy",
+  onClick,
 }: {
   label: string
-  value: string
+  value: string | number | undefined
   note: string
-  tone?: string
+  icon: IconName
+  tone?: "navy" | "gold" | "sea" | "red" | "green"
+  onClick?: () => void
 }) {
-  return (
-    <article className="stat">
-      <div className={`stat-icon ${tone === "navy" ? "" : tone}`}>
-        <Icon
-          name={
-            label.includes("Peminjaman") || label.includes("pengembalian")
-              ? "box"
-              : label.includes("Jadwal")
-                ? "calendar"
-                : label.includes("masalah")
-                  ? "file"
-                  : "clock"
-          }
-        />
-      </div>
-      <div>
-        <span>{label}</span>
-        <strong>{value}</strong>
-        <small>{note}</small>
-      </div>
-    </article>
-  )
-}
-
-export function ReviewCard({
-  kind,
-  afterHours,
-  memberName = "Maysha Putri Ananda",
-  memberId = "082211133087",
-  memberCount = 1,
-  labName = "Laboratorium Kimia dan Analisis (B-205)",
-  schedule,
-  documentLabel = "KARTU TANDA MAHASISWA",
-  signedAt = "12 Oktober 2026, 07.17 WIB",
-}: {
-  kind: string
-  afterHours?: boolean
-  memberName?: string
-  memberId?: string
-  memberCount?: number
-  labName?: string
-  schedule?: string
-  documentLabel?: string
-  signedAt?: string
-}) {
-  return (
+  const body = (
     <>
-      <h3>Tinjau & Tanda Tangan</h3>
-      <p className="muted">
-        {kind.includes("Peminjaman Alat")
-          ? "Mohon titipkan kartu identitas Anda kepada Laboran saat mengambil barang."
-          : "Periksa kembali informasi Anda sebelum Submit."}
-      </p>
-      <div className="review-grid">
-        <div>
-          <span>JENIS REQUEST</span>
-          <strong>{kind}</strong>
-        </div>
-        <div>
-          <span>LABORATORIUM</span>
-          <strong>{labName}</strong>
-        </div>
-        <div>
-          <span>JADWAL</span>
-          <strong>
-            {schedule ??
-              `21 Oktober 2026 · 15.00–${
-                afterHours ? "20.00" : "17.00"
-              } WIB`}
-          </strong>
-        </div>
-        <div>
-          <span>ANGGOTA TIM</span>
-          <strong>
-            {memberName}
-            {memberCount > 0 ? ` + ${memberCount} anggota` : ""}
-          </strong>
-        </div>
-      </div>
-      <div className="id-sign">
-        <div>
-          <span className="label">LAMPIRAN IDENTITAS</span>
-          <div className="id-card">
-            <img src="/unair-logo.png" alt="" />
-            <div>
-              <b>{documentLabel}</b>
-              <strong>{memberName}</strong>
-              <span>{memberId}</span>
-            </div>
-            <Badge>Terverifikasi</Badge>
-          </div>
-        </div>
-        <div>
-          <span className="label">TANDA TANGAN DIGITAL</span>
-          <div className="signature">
-            {memberName}
-            <small>Ditandatangani pada {signedAt}</small>
-          </div>
-        </div>
-      </div>
-      <label className="check terms">
-        <input type="checkbox" defaultChecked /> Saya menyatakan bahwa informasi
-        ini benar dan setuju mematuhi peraturan laboratorium FPK.
-      </label>
+      <span className={`stat-icon ${tone}`}>
+        <Icon name={icon} />
+      </span>
+      <span className="stat-label">{label}</span>
+      <strong>{value ?? "–"}</strong>
+      <small>{note}</small>
     </>
   )
-}
-
-export function Confirmation({
-  type,
-  onView,
-  email,
-}: {
-  type: "room" | "loan"
-  onView?: () => void
-  email?: string | null
-}) {
-  return (
-    <section className="confirmation">
-      <div className="success-mark">
-        <Icon name="check" size={34} />
-      </div>
-      <div className="eyebrow">REQUEST TELAH DI-SUBMIT</div>
-      <h2>Request Anda sedang menunggu persetujuan.</h2>
-      <p>
-        Konfirmasi telah dikirim ke {email || "email terdaftar"}.
-      </p>
-      <div className="request-number">
-        <span>{type === "room" ? "NOMOR REQUEST" : "NOMOR PEMINJAMAN"}</span>
-        <strong>Menunggu verifikasi</strong>
-        <Badge>Pending</Badge>
-      </div>
-      <div>
-        <Button onClick={onView}>Lihat Request</Button>{" "}
-        <Button variant="secondary">Unduh pengajuan</Button>
-      </div>
-    </section>
+  return onClick ? (
+    <button type="button" className="stat" onClick={onClick}>
+      {body}
+    </button>
+  ) : (
+    <article className="stat">{body}</article>
   )
 }
 
-export function RequestRows({ compact = false }: { compact?: boolean }) {
+export function Detail({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>
-            <th>Nomor Request</th>
-            <th>Jenis</th>
-            <th>Tanggal / Periode</th>
-            <th>Status</th>
-            {!compact && <th>Aksi</th>}
-          </tr>
-        </thead>
-        <tbody>
-          {requests.slice(0, compact ? 3 : 4).map((request) => (
-            <tr key={request.no}>
-              <td>
-                <strong>{request.no}</strong>
-              </td>
-              <td>{request.type}</td>
-              <td>{request.date}</td>
-              <td>
-                <Badge>{request.status}</Badge>
-              </td>
-              {!compact && (
-                <td>
-                  <button className="table-link">Lihat detail</button>
-                </td>
-              )}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div className="detail">
+      <dt>{label}</dt>
+      <dd>{children}</dd>
     </div>
   )
 }
 
-export function RequestTable({
+// Panel samping memakai <dialog>, jadi fokus dan tombol Esc diurus browser.
+export function Drawer({
   title,
-  empty = false,
-  emptyTitle = "Belum ada data",
-  emptyDescription,
+  subtitle,
+  onClose,
+  children,
+  footer,
 }: {
   title: string
-  empty?: boolean
-  emptyTitle?: string
-  emptyDescription?: string
+  subtitle?: string
+  onClose: () => void
+  children: ReactNode
+  footer?: ReactNode
 }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const dialog = ref.current
+    if (dialog && !dialog.open) dialog.showModal()
+    return () => dialog?.close()
+  }, [])
   return (
-    <section>
-      <div className="page-heading">
-        <div>
-          <h2>{title}</h2>
-          <p>
-            {empty
-              ? "Riwayat peminjaman lab dan peminjaman alat Anda."
-              : "Pantau Request, persetujuan, penyerahan, pengembalian, dan insiden."}
-          </p>
-        </div>
-        {!empty && (
-          <Button variant="secondary">
-            <Icon name="download" /> Ekspor
-          </Button>
-        )}
+    <dialog
+      ref={ref}
+      className="drawer"
+      aria-label={title}
+      onCancel={(e) => {
+        e.preventDefault()
+        onClose()
+      }}
+      onMouseDown={(e) => e.target === ref.current && onClose()}
+    >
+      <div className="drawer-body">
+        <header>
+          <div>
+            {subtitle && <span>{subtitle}</span>}
+            <h2>{title}</h2>
+          </div>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Tutup">
+            <Icon name="close" />
+          </button>
+        </header>
+        <div className="drawer-scroll">{children}</div>
+        {footer && <footer>{footer}</footer>}
       </div>
-      <div className="panel">
-        {empty ? (
-          <EmptyState
-            icon="file"
-            title={emptyTitle}
-            description={emptyDescription}
-          />
-        ) : (
-          <>
-            <div className="table-tools">
-              <div className="search">
-                <Icon name="search" />
-                <input placeholder="Cari nomor, pemohon, atau barang..." />
-              </div>
-              <Button variant="secondary">
-                <Icon name="filter" /> Filter
-              </Button>
-            </div>
-            <RequestRows />
-          </>
-        )}
-      </div>
-    </section>
-  )
-}
-
-export function EquipmentThumb({ index }: { index: number }) {
-  return (
-    <div className="equip-thumb">
-      <img src={equipment[index].photo} alt={equipment[index].name} />
-    </div>
+    </dialog>
   )
 }

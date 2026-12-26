@@ -97,7 +97,7 @@ export default function ResetPasswordForm({
             menggunakan kata sandi baru.
           </p>
           <button className="btn" onClick={() => router.push("/login")}>
-            Kembali ke Login <Icon name="arrow" />
+            Kembali ke halaman masuk <Icon name="arrow" />
           </button>
         </section>
       </main>
@@ -108,7 +108,6 @@ export default function ResetPasswordForm({
     <main className="auth-page">
       <section className="auth-card">
         <Logo />
-        <div className="eyebrow">VERIFIKASI OTP</div>
         <h1>Masukkan kode OTP</h1>
         <p className="muted">
           Masukkan kode 6 digit yang dikirim ke email terdaftar, lalu buat kata

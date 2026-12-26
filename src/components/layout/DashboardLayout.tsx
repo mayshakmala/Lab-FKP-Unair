@@ -1,11 +1,18 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import Link from "next/link"
 import { usePathname } from "next/navigation"
 import { signOut } from "next-auth/react"
 import { Icon, Logo } from "@/components/lab/icons"
+import { api, useApi } from "@/lib/client"
+import { formatDateTime } from "@/lib/time"
 import { initials, menuHref, roleMeta, type Role } from "@/lib/lab"
+
+type Inbox = {
+  unread: number
+  items: { id: number; title: string; body: string; href: string; readAt: string | null; createdAt: string }[]
+}
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -25,7 +32,6 @@ export default function DashboardLayout({
   const [notifications, setNotifications] = useState(false)
   const [confirmLogout, setConfirmLogout] = useState(false)
   const meta = roleMeta[role]
-  const isApplicant = role === "MAHASISWA" || role === "EKSTERNAL"
   const profileHref = menuHref(meta.base, "profil")
 
   const activeMenu =
@@ -36,6 +42,28 @@ export default function DashboardLayout({
 
   const avatar = initials(userName)
 
+  const { data: inbox, reload: reloadInbox } = useApi<Inbox>("/api/notifications")
+  const unread = inbox?.unread ?? 0
+
+  // Cek notifikasi baru saat pindah halaman, saat tab dibuka lagi, dan tiap menit
+  useEffect(() => {
+    reloadInbox()
+    const refresh = () => document.visibilityState === "visible" && reloadInbox()
+    const timer = setInterval(refresh, 60_000)
+    document.addEventListener("visibilitychange", refresh)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener("visibilitychange", refresh)
+    }
+  }, [pathname, reloadInbox])
+
+  const toggleNotifications = async () => {
+    setNotifications(!notifications)
+    if (!notifications && unread) {
+      await api("/api/notifications", "POST").catch(() => {})
+    } else if (notifications) reloadInbox()
+  }
+
   const handleLogout = () => {
     setConfirmLogout(false)
     signOut({ callbackUrl: "/login" })
@@ -45,8 +73,8 @@ export default function DashboardLayout({
     <div className="shell">
       <aside className={mobile ? "open" : ""}>
         <div className="sidebar-head">
-          <Logo compact />
-          <button className="mobile-close" onClick={() => setMobile(false)}>
+          <Logo />
+          <button className="icon-btn mobile-close" onClick={() => setMobile(false)} aria-label="Tutup menu">
             <Icon name="close" />
           </button>
         </div>
@@ -84,23 +112,25 @@ export default function DashboardLayout({
           </button>
         </div>
       </aside>
+      {mobile && <div className="scrim" onClick={() => setMobile(false)} />}
       <div className="main">
         <header className="topbar">
-          <button className="menu-btn" onClick={() => setMobile(true)}>
+          <button className="icon-btn menu-btn" onClick={() => setMobile(true)} aria-label="Buka menu">
             <Icon name="menu" />
           </button>
           <div>
-            <span className="breadcrumb">Sistem Laboratorium FPK</span>
+            <span className="breadcrumb">{meta.label}</span>
             <h1>{pageTitle}</h1>
           </div>
           <div className="top-actions">
             <button
               className="icon-btn"
-              onClick={() => setNotifications(!notifications)}
-              aria-label="Notifikasi"
+              onClick={toggleNotifications}
+              aria-label={unread ? `Notifikasi, ${unread} belum dibaca` : "Notifikasi"}
+              aria-expanded={notifications}
             >
               <Icon name="bell" />
-              {!isApplicant && <i />}
+              {unread > 0 && <i>{unread > 9 ? "9+" : unread}</i>}
             </button>
             <Link
               href={profileHref}
@@ -112,34 +142,23 @@ export default function DashboardLayout({
             </Link>
           </div>
           {notifications && (
-            <div className="notification-pop">
+            <div className="notification-pop" role="dialog" aria-label="Notifikasi">
               <strong>Notifikasi</strong>
-              {isApplicant ? (
-                <div>
-                  <p>
-                    <b>Belum ada notifikasi</b>
-                    <span>
-                      Pembaruan request Anda akan tampil di sini.
-                    </span>
-                  </p>
-                </div>
+              {inbox?.items.length ? (
+                inbox.items.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={item.href}
+                    className={item.readAt ? "" : "unread"}
+                    onClick={() => setNotifications(false)}
+                  >
+                    <b>{item.title}</b>
+                    <span>{item.body}</span>
+                    <time>{formatDateTime(item.createdAt)}</time>
+                  </Link>
+                ))
               ) : (
-                <>
-                  <div>
-                    <i className="dot green" />
-                    <p>
-                      <b>Peminjaman lab disetujui</b>
-                      <span>USE/FPK/2026/10/0001 · 12 menit lalu</span>
-                    </p>
-                  </div>
-                  <div>
-                    <i className="dot amber" />
-                    <p>
-                      <b>Check-in penelitian jatuh tempo</b>
-                      <span>Konfirmasi barang hari ini sebelum pukul 09.00</span>
-                    </p>
-                  </div>
-                </>
+                <p>Belum ada notifikasi.</p>
               )}
             </div>
           )}
@@ -172,7 +191,7 @@ export default function DashboardLayout({
               >
                 Batal
               </button>
-              <button className="btn danger" onClick={handleLogout}>
+              <button className="btn danger solid" onClick={handleLogout}>
                 Ya, keluar
               </button>
             </div>

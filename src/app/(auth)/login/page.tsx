@@ -41,7 +41,7 @@ export default function LoginPage() {
 
       if (result?.error) {
         setError(
-          `${usernameLabel} atau kata sandi tidak sesuai. Silakan periksa kembali, lalu pilih Login sekali lagi.`
+          `${usernameLabel} atau kata sandi tidak sesuai. Silakan periksa kembali, lalu coba lagi.`
         )
         return
       }
@@ -61,26 +61,25 @@ export default function LoginPage() {
       <section className="auth-brand">
         <Logo />
         <div>
-          <div className="tag">FAKULTAS PERIKANAN DAN KELAUTAN</div>
+          <div className="tag">Fakultas Perikanan dan Kelautan</div>
           <h1>
-            Akses laboratorium,
+            Pinjam lab dan alat,
             <br />
-            tertata dan akuntabel.
+            jelas sampai mana prosesnya.
           </h1>
           <p>
-            Kelola penggunaan ruang, peminjaman alat, persetujuan, dan
-            pengembalian dalam satu sistem yang aman.
+            Dari pengajuan mahasiswa, persetujuan Laboran dan Kasubag, sampai
+            laporan ke Wakil Dekan, semuanya tersambung di sini.
           </p>
         </div>
-        <footer>Universitas Airlangga | Excellence with Morality</footer>
+        <footer>Excellence with Morality</footer>
       </section>
       <section className="auth-form-wrap">
         <div className="auth-form">
           <div className="mobile-logo">
             <Logo />
           </div>
-          <div className="eyebrow">SELAMAT DATANG KEMBALI</div>
-          <h2>{staff ? "Login Staf" : "Login ke akun Anda"}</h2>
+          <h2>{staff ? "Masuk sebagai staf" : "Masuk ke akun Anda"}</h2>
           <p className="muted">
             {staff
               ? "Gunakan kredensial staf yang telah diberikan."
@@ -160,18 +159,18 @@ export default function LoginPage() {
               </button>
             </div>
             <button className="btn" type="submit" disabled={loading}>
-              {loading ? "Memproses..." : "Login"}
+              {loading ? "Memproses..." : "Masuk"}
             </button>
           </form>
           <div className="staff-switch">
-            <span>{staff ? "Akun pemohon?" : "Dosen atau staf operasional?"}</span>
+            <span>{staff ? "Akun pemohon?" : "Staf laboratorium?"}</span>
             <button
               onClick={() => {
                 setStaff(!staff)
                 setError(null)
               }}
             >
-              {staff ? "Login Pemohon" : "Login Staf"}
+              {staff ? "Masuk sebagai pemohon" : "Masuk sebagai staf"}
             </button>
           </div>
           <div className="register-link">
