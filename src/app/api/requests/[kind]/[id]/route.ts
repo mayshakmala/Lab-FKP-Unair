@@ -205,6 +205,7 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
       data: { status: "DIBATALKAN" },
     })
     if (!count) throw stale()
+    await tellLoansRemain(row)
     const body = `${row.number}, ${row.lab.name}, dibatalkan pemohon.`
     await tellCancelled("ruang", row, body)
     if (row.status === "DISETUJUI")
@@ -227,6 +228,7 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
       ? "Titipkan KTM/KTP asli ke Kasubag Sarpras sebelum mulai."
       : "Surat izinnya sudah bisa dibuka."
     await tellDecision("ruang", row, step, schedule, next, user)
+    if (!step.approve) await tellLoansRemain(row)
     if (step.final) {
       const holiday = hasWeekend(wibDate(row.startAt), wibDate(row.endAt))
       const message = { title: "Peminjaman lab disetujui", body: `${row.applicant.name}: ${schedule}.` }
@@ -321,6 +323,21 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
     return
   }
   throw forbidden()
+}
+
+// Lab batal dipakai, tapi alat yang diajukan bersamanya tidak ikut batal
+async function tellLoansRemain(row: {
+  applicantId: number
+  number: string
+  loans: { id: number; number: string; status: string }[]
+}) {
+  for (const loan of row.loans.filter((l) => BLOCKING_STATUSES.includes(l.status)))
+    await notifyUser(row.applicantId, {
+      title: "Peminjaman alat Anda masih berjalan",
+      body: `Lab ${row.number} tidak jadi dipakai. Batalkan juga ${loan.number} kalau alatnya tidak diperlukan.`,
+      section: "request",
+      open: `alat-${loan.id}`,
+    })
 }
 
 const guards = (row: { startAt: Date; isAfterHours: boolean }) =>

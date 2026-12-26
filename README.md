@@ -23,6 +23,8 @@ Mengikuti empat formulir FPK. Setiap tahap mengirim notifikasi ke orang berikutn
 | Alat | 004/PPAL/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → titip KTM/KTP di Kasubag → penyerahan → pengembalian (peminjam dan petugas lab) → surat bebas pinjam → KTM/KTP dikembalikan |
 | Surat bebas pinjam | 015/SKBPAABL/SIP/2014 | Pemohon → petugas semua lab → Kasubag |
 
+Waktu memilih alat, pemohon ditanya apakah alatnya dipakai di lab. Jadwal lab di tanggal itu langsung tampil, lengkap dengan peringatan kalau penuh serta pilihan jam dan lab lain. Lab dan alat bisa dikirim sekaligus; kalau salah satunya tidak tersedia, keduanya tidak tersimpan. Setelah terkirim, masing-masing disetujui sendiri-sendiri.
+
 - Pemohon eksternal boleh tanpa dosen FPK, jadi langsung ke Laboran.
 - Penjaga Lab mengawasi sampai 17.00, Satpam setelahnya. Keduanya bisa mencatat lab sudah dikunci.
 - Jadwal hari Sabtu dan Minggu diajukan minimal H-1. Libur nasional belum dikenali otomatis.

@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
-import { loanSchema } from "@/lib/booking"
+import { bookingSchema, isResearch, loanSchema } from "@/lib/booking"
 import { LOAN_LEAD_DAYS } from "@/lib/flow"
 import { ApiError, handle } from "@/lib/http"
 import { notifyOfficer, notifyUser } from "@/lib/notify"
-import { loanFacts, loanInclude, nextNumber, pickDosen, requireAddress, signerOf } from "@/lib/requests"
+import {
+  createRoomBooking,
+  loanFacts,
+  loanInclude,
+  nextNumber,
+  pickDosen,
+  requireAddress,
+  signerOf,
+  tellNewRoom,
+} from "@/lib/requests"
 import { sign } from "@/lib/signature"
 import { availability } from "@/lib/stock"
 import { addDays, formatDate, formatPeriod, fromWib, wibDate } from "@/lib/time"
@@ -25,7 +34,20 @@ export const POST = (req: NextRequest) =>
         `Peminjaman alat diajukan paling lambat H-${LOAN_LEAD_DAYS}. Tanggal paling awal: ${formatDate(fromWib(earliest))}. Untuk kebutuhan mendadak, datang langsung ke Laboran.`
       )
 
-    const loan = await prisma.$transaction(
+    const room = data.room
+      ? bookingSchema.parse({
+          ...data.room,
+          date: data.dateStart,
+          dateEnd: data.type === "HARIAN" ? undefined : data.dateEnd,
+          members: data.members,
+          dosenId: data.dosenId,
+        })
+      : null
+    if (room && data.type === "PENELITIAN" && !isResearch(room.activityType))
+      throw new ApiError("Peminjaman beberapa hari hanya untuk penelitian atau praktikum")
+
+    // Lab dan alat disimpan bersama: kalau salah satunya penuh, dua-duanya tidak jadi
+    const { loan, booking } = await prisma.$transaction(
       async (tx) => {
         const signer = await signerOf(tx, user.id)
         await requireAddress(tx, user.id)
@@ -45,6 +67,7 @@ export const POST = (req: NextRequest) =>
           data.items.map((item) => stock.find((s) => s.id === item.equipmentId)!.labId)
         )
         if (labIds.size > 1) throw new ApiError("Satu request hanya untuk alat dari satu lab. Ajukan terpisah.")
+        const booking = room ? await createRoomBooking(tx, user, signer, room) : null
         const row = await tx.loan.create({
           data: {
             number: await nextNumber(tx, "LOAN"),
@@ -54,6 +77,7 @@ export const POST = (req: NextRequest) =>
             endAt,
             purpose: data.purpose,
             labId: [...labIds][0],
+            roomBookingId: booking?.id,
             ...first,
             members: { create: data.members },
             items: { create: data.items },
@@ -61,11 +85,12 @@ export const POST = (req: NextRequest) =>
           include: loanInclude,
         })
         await sign(tx, "alat", row.id, loanFacts(row, "PEMOHON"), signer, "PEMOHON")
-        return row
+        return { loan: row, booking }
       },
       { isolationLevel: "Serializable" }
     )
 
+    if (booking) await tellNewRoom(booking)
     const message = {
       title: "Peminjaman alat baru",
       body: `${user.name} mengajukan ${loan.items.length} jenis alat, ${formatPeriod(startAt, endAt)}.`,
@@ -73,5 +98,5 @@ export const POST = (req: NextRequest) =>
     }
     if (loan.dosenId) await notifyUser(loan.dosenId, { ...message, section: "" })
     else await notifyOfficer(loan.lab?.officerId, { ...message, section: "persetujuan" })
-    return NextResponse.json({ id: loan.id, number: loan.number }, { status: 201 })
+    return NextResponse.json({ id: loan.id, number: loan.number, roomNumber: booking?.number ?? null }, { status: 201 })
   })

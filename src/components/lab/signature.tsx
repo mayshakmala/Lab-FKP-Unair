@@ -152,7 +152,7 @@ export function MySignature({ onReady }: { onReady?: (ready: boolean) => void })
             Batal
           </Button>
         )}
-        <Button onClick={save} disabled={!draft || busy}>
+        <Button onClick={save} disabled={busy} missing={draft ? "" : "Gambar tanda tangan Anda dulu di kotak di atas."}>
           {busy ? "Menyimpan..." : "Simpan tanda tangan"}
         </Button>
       </div>

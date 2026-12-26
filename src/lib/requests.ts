@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client"
+import type { z } from "zod"
 import prisma from "@/lib/prisma"
 import { ApiError, type CurrentUser } from "@/lib/http"
 import {
@@ -12,10 +13,18 @@ import {
   type RequestDto,
   type TrackNode,
 } from "@/lib/flow"
-import { isSealValid, verifyCode, type DocKind, type Signer } from "@/lib/signature"
+import { isSealValid, sign, verifyCode, type DocKind, type Signer } from "@/lib/signature"
 import { formatPeriod, formatSchedule, formatShortDate, formatTime, wibDate, wibTime } from "@/lib/time"
-import { BLOCKING_STATUSES, PENDING_STATUSES, RESEARCH_TYPES, isResearch } from "@/lib/booking"
-import { notifyUser } from "@/lib/notify"
+import {
+  BLOCKING_STATUSES,
+  PENDING_STATUSES,
+  RESEARCH_TYPES,
+  isAfterHours,
+  isResearch,
+  toRange,
+  type bookingSchema,
+} from "@/lib/booking"
+import { notifyOfficer, notifyUser } from "@/lib/notify"
 
 type Db = Prisma.TransactionClient
 
@@ -42,11 +51,13 @@ export const roomInclude = {
   laboran: staff,
   kasubag: staff,
   visits: { orderBy: { id: "asc" }, include: { staff } },
+  loans: { select: { id: true, number: true, status: true } },
 } satisfies Prisma.RoomBookingInclude
 
 export const loanInclude = {
   members: { orderBy: { id: "asc" } },
   lab: true,
+  roomBooking: { select: { id: true, number: true, status: true } },
   applicant: {
     select: {
       ...person.select,
@@ -299,6 +310,10 @@ export function roomDto(row: Room, user: CurrentUser): RequestDto {
     actions,
     documentHref: approved ? `/dokumen/ruang/${row.id}` : null,
     lab: { id: row.lab.id, code: row.lab.code, name: row.lab.name },
+    related:
+      user.role === "PENJAGA_LAB" || user.role === "SATPAM"
+        ? []
+        : row.loans.map((loan) => ({ kind: "alat" as const, ...loan })),
     isResearch: research,
     isAfterHours: row.isAfterHours,
     idCardHeld: row.idCardHeld,
@@ -422,6 +437,7 @@ export function loanDto(row: Loan, user: CurrentUser): RequestDto {
     actions,
     documentHref: approved || handed ? `/dokumen/alat/${row.id}` : null,
     lab: row.lab ? { id: row.lab.id, code: row.lab.code, name: row.lab.name } : undefined,
+    related: row.roomBooking ? [{ kind: "ruang" as const, ...row.roomBooking }] : [],
     loanType: row.type,
     isWalkIn: row.isWalkIn,
     idCardHeld: row.idCardHeld,
@@ -698,6 +714,56 @@ export async function findConflict(db: Db, labId: number, startAt: Date, endAt: 
   return rows.find(
     (row) => wibTime(row.startAt) < wibTime(endAt) && wibTime(row.endAt) > wibTime(startAt)
   )
+}
+
+// Simpan satu peminjaman lab. Dipanggil di dalam transaksi Serializable, jadi dua orang
+// tidak bisa memesan jadwal yang sama bersamaan.
+export async function createRoomBooking(
+  db: Db,
+  user: CurrentUser,
+  signer: Signer,
+  data: z.output<typeof bookingSchema>
+) {
+  const research = isResearch(data.activityType)
+  const { startAt, endAt } = toRange(research ? data : { ...data, dateEnd: undefined })
+  if (research) await requireAddress(db, user.id)
+  const first = await pickDosen(db, user, data.dosenId)
+  const lab = await db.lab.findFirst({ where: { id: data.labId, isActive: true } })
+  if (!lab) throw new ApiError("Laboratorium tidak ditemukan", 404)
+  const conflict = await findConflict(db, lab.id, startAt, endAt)
+  if (conflict)
+    throw new ApiError(
+      `${lab.name} sudah dipesan pada ${formatSchedule(conflict.startAt, conflict.endAt)}. Pilih jadwal atau lab lain.`,
+      409
+    )
+  const row = await db.roomBooking.create({
+    data: {
+      number: await nextNumber(db, "USE"),
+      applicantId: user.id,
+      labId: lab.id,
+      startAt,
+      endAt,
+      purpose: data.purpose,
+      isAfterHours: isAfterHours(data.endTime),
+      activityType: data.activityType,
+      activityName: data.activityName,
+      ...first,
+      members: { create: data.members },
+    },
+    include: roomInclude,
+  })
+  await sign(db, "ruang", row.id, roomFacts(row), signer, "PEMOHON")
+  return row
+}
+
+export async function tellNewRoom(row: Room) {
+  const message = {
+    title: "Peminjaman lab baru",
+    body: `${row.applicant.name} mengajukan ${row.lab.name}, ${formatSchedule(row.startAt, row.endAt)}.`,
+    open: `ruang-${row.id}`,
+  }
+  if (row.dosenId) await notifyUser(row.dosenId, { ...message, section: "" })
+  else await notifyOfficer(row.lab.officerId, { ...message, section: "persetujuan" })
 }
 
 // Pinjaman yang masih menghalangi Surat Bebas Pinjam: alat yang belum beres, dan

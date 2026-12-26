@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useRef, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Icon } from "@/components/lab/icons"
 import { statusMeta, type TrackNode } from "@/lib/flow"
 import { initials, type IconName } from "@/lib/lab"
@@ -12,22 +12,35 @@ export function Button({
   onClick,
   type = "button",
   disabled = false,
+  missing = "",
 }: {
   children: ReactNode
   variant?: "primary" | "secondary" | "ghost" | "danger"
   onClick?: () => void
   type?: "button" | "submit"
   disabled?: boolean
+  missing?: string // yang masih kurang. Tombol tetap bisa ditekan dan memberi tahu ini
 }) {
+  const [asked, setAsked] = useState(false)
   return (
-    <button
-      className={`btn ${variant === "primary" ? "" : variant}`}
-      onClick={onClick}
-      type={type}
-      disabled={disabled}
-    >
-      {children}
-    </button>
+    <>
+      {asked && missing && (
+        <small className="btn-hint" role="alert">
+          {missing}
+        </small>
+      )}
+      <button
+        className={`btn ${variant === "primary" ? "" : variant}${missing ? " waiting" : ""}`}
+        onClick={() => {
+          setAsked(!!missing)
+          if (!missing) onClick?.()
+        }}
+        type={type}
+        disabled={disabled}
+      >
+        {children}
+      </button>
+    </>
   )
 }
 

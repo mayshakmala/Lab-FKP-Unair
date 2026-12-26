@@ -131,7 +131,13 @@ export function MyCheckIn({ go }: { go: Go }) {
                 <Alert tone="success">Sudah check-in pukul {formatTime(item.checkInToday.at)}</Alert>
               ) : (
                 <Button
-                  disabled={!checkInOpen() || !item.actions.includes("checkin")}
+                  missing={
+                    !checkInOpen()
+                      ? "Check-in hari ini ditutup pukul 09.00. Besok bisa lagi."
+                      : item.actions.includes("checkin")
+                        ? ""
+                        : "Check-in dibuka mulai tanggal pinjam."
+                  }
                   onClick={() => setOpen(requestKey(item))}
                 >
                   Check-in sekarang
@@ -998,7 +1004,7 @@ export function Reports({ canAccept }: { canAccept: boolean }) {
                 <Icon name="download" /> Excel
               </a>
               {canAccept && (
-                <Button disabled={!data.rows.length} onClick={() => setAccepting(true)}>
+                <Button missing={data.rows.length ? "" : "Tidak ada data pada periode ini."} onClick={() => setAccepting(true)}>
                   Terima dan tanda tangani
                 </Button>
               )}
@@ -1065,7 +1071,7 @@ export function Reports({ canAccept }: { canAccept: boolean }) {
           subtitle={`${kindLabel[kind]}, ${formatDate(fromWib(from))} – ${formatDate(fromWib(to))}`}
           onClose={() => setAccepting(false)}
           footer={
-            <Button onClick={accept} disabled={busy || !signed}>
+            <Button onClick={accept} disabled={busy} missing={signed ? "" : "Simpan tanda tangan Anda dulu."}>
               {busy ? "Memproses..." : "Tanda tangani laporan"}
             </Button>
           }
@@ -1128,7 +1134,7 @@ function ContactForm({ staff }: { staff: boolean }) {
       <ErrorAlert message={saveError} />
       {notice && <Alert tone="success">{notice}</Alert>}
       <div className="row-end">
-        <Button disabled={busy || !Object.keys(form).length} onClick={save}>
+        <Button disabled={busy} missing={Object.keys(form).length ? "" : "Belum ada yang diubah."} onClick={save}>
           {busy ? "Menyimpan..." : "Simpan perubahan"}
         </Button>
       </div>

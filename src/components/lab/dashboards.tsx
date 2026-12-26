@@ -134,8 +134,8 @@ export function DosenDashboard({ go }: { go: Go }) {
       <Welcome text="Pengajuan mahasiswa yang mencantumkan Anda sebagai dosen pembimbing atau pengajar." />
       <ErrorAlert message={error} />
       <section className="stats three">
-        <Stat label="Peminjaman lab" value={data?.rooms} note="Menunggu persetujuan Anda" icon="lab" tone="gold" />
-        <Stat label="Peminjaman alat" value={data?.loans} note="Menunggu persetujuan Anda" icon="box" tone="gold" />
+        <Stat label="Peminjaman lab" value={data?.rooms} note="Menunggu persetujuan Anda" icon="lab" tone="gold" onClick={() => go("pemantauan")} />
+        <Stat label="Peminjaman alat" value={data?.loans} note="Menunggu persetujuan Anda" icon="box" tone="gold" onClick={() => go("pemantauan")} />
         <Stat label="Sedang berjalan" value={data?.running} note="Sudah Anda setujui" icon="check" tone="green" onClick={() => go("pemantauan")} />
       </section>
       <LatestRequests
@@ -248,8 +248,8 @@ export function ViceDashboard({ go }: { go: Go }) {
       </Welcome>
       <ErrorAlert message={error} />
       <section className="stats">
-        <Stat label="Pemakaian lab bulan ini" value={now?.rooms} note={now && before ? compare(now.rooms, before.rooms) : ""} icon="lab" />
-        <Stat label="Peminjaman alat bulan ini" value={now?.loans} note={now && before ? compare(now.loans, before.loans) : ""} icon="box" tone="sea" />
+        <Stat label="Pemakaian lab bulan ini" value={now?.rooms} note={now && before ? compare(now.rooms, before.rooms) : ""} icon="lab" onClick={() => go("laporan")} />
+        <Stat label="Peminjaman alat bulan ini" value={now?.loans} note={now && before ? compare(now.loans, before.loans) : ""} icon="box" tone="sea" onClick={() => go("laporan")} />
         <Stat label="Menunggu persetujuan" value={data?.pending} note="Dosen, Laboran, Kasubag" icon="clock" tone="gold" onClick={() => go("proses")} />
         <Stat
           label="Masalah terbuka"

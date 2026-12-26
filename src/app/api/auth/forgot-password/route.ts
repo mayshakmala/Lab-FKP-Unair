@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
 import { generateOtp, hashOtp, OTP_TTL_MS } from "@/lib/otp"
-import { sendOtpEmail } from "@/lib/mail"
+import { isMailConfigured, sendOtpEmail } from "@/lib/mail"
 
 export async function POST(req: NextRequest) {
   try {
@@ -14,6 +14,13 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       )
     }
+
+    // Tanpa email, kode tidak akan pernah sampai. Lebih baik bilang apa adanya.
+    if (!isMailConfigured() && process.env.NODE_ENV === "production")
+      return NextResponse.json(
+        { message: "Pengiriman email belum diaktifkan. Hubungi Kasubag Sarpras untuk bantuan." },
+        { status: 503 }
+      )
 
     const user = await prisma.user.findFirst({
       where: {

@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
+import Link from "next/link"
 import { Icon } from "@/components/lab/icons"
 import { MySignature, SignatureImage, SignaturePad } from "@/components/lab/signature"
 import {
@@ -15,7 +16,7 @@ import {
   TextArea,
   Track,
 } from "@/components/lab/ui"
-import { conditionLabel, kindLabel, type Action, type RequestDto } from "@/lib/flow"
+import { conditionLabel, kindLabel, statusMeta, type Action, type RequestDto } from "@/lib/flow"
 import { api, errorText, useApi } from "@/lib/client"
 import { formatDateTime } from "@/lib/time"
 
@@ -195,6 +196,15 @@ function RequestFacts({ request }: { request: RequestDto }) {
           )}
         </Detail>
         {request.dosen && <Detail label="Dosen">{request.dosen}</Detail>}
+        {!!request.related?.length && (
+          <Detail label={request.kind === "alat" ? "Lab yang diajukan" : "Alat yang diajukan"}>
+            {request.related.map((item) => (
+              <Link key={item.number} className="link" href={`?buka=${item.kind}-${item.id}`}>
+                {item.number} ({statusMeta[item.status].label.toLowerCase()})
+              </Link>
+            ))}
+          </Detail>
+        )}
         {request.idCardNote && <Detail label="KTM/KTP">{request.idCardNote}</Detail>}
         {request.checkInCount !== undefined && request.loanType === "PENELITIAN" && (
           <Detail label="Check-in">
@@ -391,13 +401,18 @@ function ActionForm({
     else onSubmit({})
   }
 
-  const ready =
-    (!needsSignature || signed) &&
-    unitsReady &&
-    (!needsUser || !!strokes) &&
-    (action !== "checkin" || using.length > 0) &&
-    ((action !== "reject" && action !== "resolve" && (action !== "return" || complete)) ||
-      text.trim().length >= 5)
+  const needsText = action === "reject" || action === "resolve" || (action === "return" && !complete)
+  const missing = !unitsReady
+    ? "Kode unit belum lengkap atau ada yang dipilih dua kali."
+    : action === "checkin" && !using.length
+      ? "Pilih minimal satu alat yang dipakai."
+      : needsText && text.trim().length < 5
+        ? "Isi catatannya dulu, minimal 5 karakter."
+        : needsUser && !strokes
+          ? `Minta ${request.applicant.name} tanda tangan dulu.`
+          : needsSignature && !signed
+            ? "Simpan tanda tangan Anda dulu."
+            : ""
 
   return (
     <section className="action-form" ref={top}>
@@ -561,7 +576,8 @@ function ActionForm({
         <Button
           variant={action === "reject" || action === "cancel" ? "danger" : "primary"}
           onClick={submit}
-          disabled={busy || !ready}
+          disabled={busy}
+          missing={missing}
         >
           {busy
             ? "Memproses..."

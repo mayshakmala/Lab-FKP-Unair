@@ -101,4 +101,14 @@ export const loanSchema = loanPeriodSchema.extend({
     )
     .min(1, "Pilih minimal satu alat")
     .refine((items) => new Set(items.map((i) => i.equipmentId)).size === items.length, "Alat tidak boleh ganda"),
+  // Diisi kalau labnya diajukan sekalian. Tanggalnya sama dengan tanggal pinjam alat.
+  room: z
+    .object({
+      labId: z.number().int().positive("Pilih laboratorium"),
+      startTime: timeField,
+      endTime: timeField,
+      activityType: z.string(),
+      activityName: z.string(),
+    })
+    .optional(),
 })

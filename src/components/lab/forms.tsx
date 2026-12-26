@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import { useSession } from "next-auth/react"
 import { Icon } from "@/components/lab/icons"
+import { LabSchedule, clashes, useBusy } from "@/components/lab/lab-schedule"
 import { MySignature, SignaturePad } from "@/components/lab/signature"
 import {
   Alert,
@@ -18,7 +19,7 @@ import {
   Stepper,
   TextArea,
 } from "@/components/lab/ui"
-import { ACTIVITY_TYPES, isAfterHours, isResearch } from "@/lib/booking"
+import { ACTIVITY_TYPES, RESEARCH_TYPES, isAfterHours, isResearch } from "@/lib/booking"
 import { CHECKIN_CLOSE, LOAN_LEAD_DAYS } from "@/lib/flow"
 import { api, errorText, useApi } from "@/lib/client"
 import { addDays, formatDate, formatPeriod, formatSchedule, fromWib, hasWeekend, wibDate, wibTime } from "@/lib/time"
@@ -86,7 +87,7 @@ function TeamStep({
               Batal
             </Button>
             <Button
-              disabled={!draft.name.trim() || !draft.identity.trim()}
+              missing={draft.name.trim() && draft.identity.trim() ? "" : `Isi nama dan ${me.idLabel} anggota.`}
               onClick={() => {
                 onChange([...members, draft])
                 onDraft(null)
@@ -146,7 +147,8 @@ function MyContact({ onReady }: { onReady: (ready: boolean) => void }) {
       <ErrorAlert message={saveError} />
       <div className="row-end">
         <Button
-          disabled={busy || address.trim().length < 5}
+          disabled={busy}
+          missing={address.trim().length < 5 ? "Isi alamat minimal 5 karakter." : ""}
           onClick={async () => {
             setBusy(true)
             setSaveError("")
@@ -226,6 +228,15 @@ function SignStep({
   )
 }
 
+const signingGap = (contact: boolean, signed: boolean, agreed: boolean) =>
+  !contact
+    ? "Simpan alamat dan nomor HP dulu."
+    : !signed
+      ? "Simpan tanda tangan digital dulu."
+      : !agreed
+        ? "Centang pernyataan persetujuan dulu."
+        : ""
+
 function WizardShell({
   title,
   text,
@@ -233,7 +244,7 @@ function WizardShell({
   step,
   error,
   busy,
-  ready = true,
+  missing = "",
   onBack,
   onNext,
   children,
@@ -244,7 +255,7 @@ function WizardShell({
   step: number
   error: string
   busy: boolean
-  ready?: boolean
+  missing?: string
   onBack: () => void
   onNext: () => void
   children: ReactNode
@@ -261,7 +272,7 @@ function WizardShell({
             Kembali
           </Button>
         )}
-        <Button onClick={onNext} disabled={busy || !ready}>
+        <Button onClick={onNext} disabled={busy} missing={missing}>
           {busy ? "Memproses..." : step === steps.length ? "Kirim request" : "Lanjutkan"}
           <Icon name="arrow" />
         </Button>
@@ -270,7 +281,17 @@ function WizardShell({
   )
 }
 
-function Sent({ number, text, onView }: { number: string; text: string; onView: () => void }) {
+function Sent({
+  number,
+  text,
+  onView,
+  children,
+}: {
+  number: string
+  text: string
+  onView: () => void
+  children?: ReactNode
+}) {
   return (
     <section className="panel confirmation">
       <div className="success-mark">
@@ -279,7 +300,10 @@ function Sent({ number, text, onView }: { number: string; text: string; onView: 
       <h2>Request terkirim</h2>
       <p>{text}</p>
       <strong className="mono big">{number}</strong>
-      <Button onClick={onView}>Pantau prosesnya</Button>
+      <div className="sent-actions">
+        <Button onClick={onView}>Pantau prosesnya</Button>
+        {children}
+      </div>
     </section>
   )
 }
@@ -328,7 +352,6 @@ export function RoomForm({ go }: { go: Go }) {
       if (!dosenId && !external) return setError(`Pilih ${dosenLabel.toLowerCase()}`)
     }
     if (step === 2 && draft) return setError("Simpan atau batalkan anggota yang sedang diisi")
-    if (step === 3 && !agreed) return setError("Centang pernyataan persetujuan terlebih dahulu")
 
     setBusy(true)
     try {
@@ -362,7 +385,11 @@ export function RoomForm({ go }: { go: Go }) {
         number={sent}
         text={`${dosenId ? "Dosen Anda sudah diberi tahu. Setelah disetujui dosen, request diteruskan otomatis ke Laboran, lalu" : "Laboran sudah diberi tahu. Setelah disetujui, request diteruskan otomatis ke"} Kasubag Sarpras.${research ? " Begitu disetujui, titipkan KTM/KTP asli ke Kasubag." : ""}`}
         onView={() => go("request")}
-      />
+      >
+        <Button variant="secondary" onClick={() => go("peminjaman-alat")}>
+          Pinjam alat juga
+        </Button>
+      </Sent>
     )
 
   return (
@@ -373,7 +400,7 @@ export function RoomForm({ go }: { go: Go }) {
       step={step}
       error={error || labError}
       busy={busy}
-      ready={step < 3 || (signed && (!research || contact))}
+      missing={step < 3 ? "" : signingGap(!research || contact, signed, agreed)}
       onBack={() => {
         setError("")
         setStep(step - 1)
@@ -428,6 +455,23 @@ export function RoomForm({ go }: { go: Go }) {
               <Field label="Mulai" type="time" value={startTime} onChange={setStartTime} />
               <Field label="Selesai" type="time" value={endTime} onChange={setEndTime} />
             </div>
+            {labId && date && lastDate >= date && (
+              <div className="full">
+                <LabSchedule
+                  labs={labData?.labs ?? []}
+                  labId={Number(labId)}
+                  from={date}
+                  to={lastDate}
+                  start={startTime}
+                  end={endTime}
+                  onLab={(id) => setLabId(String(id))}
+                  onHours={(start, end) => {
+                    setStartTime(start)
+                    setEndTime(end)
+                  }}
+                />
+              </div>
+            )}
             {(afterHours || (date && hasWeekend(date, lastDate))) && (
               <div className="full">
                 <Alert tone="warn" icon="clock">
@@ -534,12 +578,25 @@ export function LoanForm({ go }: { go: Go }) {
       : null
   const { data: stock, error: stockError, reload } = useApi<{ equipment: Stock[] }>(stockUrl)
   const { data: labData } = useApi<{ labs: { id: number; code: string; name: string }[] }>("/api/labs")
+  const [useLab, setUseLab] = useState<boolean | null>(null)
+  const [roomLab, setRoomLab] = useState(0)
+  const [roomStart, setRoomStart] = useState("08:00")
+  const [roomEnd, setRoomEnd] = useState("16:00")
+  const [activityType, setActivityType] = useState("")
+  const [activityName, setActivityName] = useState("")
+  const schedule = useBusy(step >= 2 ? dateStart : "", step >= 2 ? lastDate : "")
+  const roomTypes = type === "PENELITIAN" ? RESEARCH_TYPES : ACTIVITY_TYPES
+  const roomName = labData?.labs.find((l) => l.id === roomLab)?.name ?? ""
+  const window = { from: dateStart, to: lastDate, start: roomStart, end: roomEnd }
+  const booked = schedule.busy.find((b) => b.mine && clashes(b, window))
   const inLab = (e: Stock) => String(e.labId ?? 0) === labId
   const labOptions = [
     ...(labData?.labs ?? []).map((l) => ({ id: l.id, label: `${l.name} (${l.code})` })),
     { id: 0, label: "Belum ditentukan labnya" },
   ].filter((l) => stock?.equipment.some((e) => (e.labId ?? 0) === l.id))
   const chosen = (stock?.equipment ?? []).filter((e) => quantity[e.id] > 0)
+
+  const sendRoom = !booked && useLab === true
 
   const next = async () => {
     setError("")
@@ -556,20 +613,30 @@ export function LoanForm({ go }: { go: Go }) {
         return setError("Peminjaman penelitian minimal berjalan dua hari")
       if (purpose.trim().length < 5) return setError("Keperluan minimal 5 karakter")
       if (!dosenId && !external) return setError("Pilih dosen pembimbing")
+      setRoomStart(type === "HARIAN" ? startTime : "08:00")
+      setRoomEnd(type === "HARIAN" ? endTime : "16:00")
     }
     if (step === 2) {
       if (!labId) return setError("Pilih lab tempat alatnya")
       if (!chosen.length) return setError("Pilih minimal satu alat")
       const short = chosen.find((e) => quantity[e.id] > e.available)
       if (short) return setError(`${short.name} hanya tersedia ${short.available} unit pada jadwal itu.`)
+      if (!booked && useLab === null)
+        return setError("Jawab dulu: alatnya mau dipakai di lab atau tidak?")
+      if (sendRoom) {
+        if (roomEnd <= roomStart) return setError("Jam selesai pakai lab harus setelah jam mulai")
+        if (!roomTypes.includes(activityType)) return setError("Pilih jenis kegiatan di lab")
+        if (activityName.trim().length < 3) return setError("Isi judul atau mata kuliahnya")
+        if (schedule.busy.some((b) => b.labId === roomLab && clashes(b, window)))
+          return setError(`${roomName} sudah penuh di jadwal itu. Ganti jam, lab, atau tanggalnya.`)
+      }
     }
     if (step === 3 && draft) return setError("Simpan atau batalkan anggota yang sedang diisi")
     if (step < 4) return setStep(step + 1)
-    if (!agreed) return setError("Centang pernyataan persetujuan terlebih dahulu")
 
     setBusy(true)
     try {
-      const result = await api<{ number: string }>("/api/loans", "POST", {
+      const result = await api<{ number: string; roomNumber: string | null }>("/api/loans", "POST", {
         type,
         dateStart,
         dateEnd: lastDate,
@@ -579,11 +646,15 @@ export function LoanForm({ go }: { go: Go }) {
         members,
         dosenId: Number(dosenId) || null,
         items: chosen.map((e) => ({ equipmentId: e.id, quantity: quantity[e.id] })),
+        ...(sendRoom
+          ? { room: { labId: roomLab, startTime: roomStart, endTime: roomEnd, activityType, activityName } }
+          : {}),
       })
-      setSent(result.number)
+      setSent([result.number, result.roomNumber].filter(Boolean).join("\n"))
     } catch (err) {
       setError(errorText(err))
       reload()
+      schedule.reload()
     }
     setBusy(false)
   }
@@ -605,7 +676,7 @@ export function LoanForm({ go }: { go: Go }) {
       step={step}
       error={error || stockError}
       busy={busy}
-      ready={step < 4 || (signed && contact)}
+      missing={step < 4 ? "" : signingGap(contact, signed, agreed)}
       onBack={() => {
         setError("")
         setStep(step - 1)
@@ -673,12 +744,92 @@ export function LoanForm({ go }: { go: Go }) {
             onChange={(id) => {
               setLabId(id)
               setQuantity({}) // satu formulir hanya untuk satu lab
+              setRoomLab(Number(id))
             }}
             options={[
               { value: "", label: "Pilih lab" },
               ...labOptions.map((l) => ({ value: String(l.id), label: l.label })),
             ]}
           />
+          {labId && booked && (
+            <Alert tone="success">
+              Anda sudah punya jadwal{" "}
+              {labData?.labs.find((l) => l.id === booked.labId)?.name ?? "lab"} pada{" "}
+              {formatSchedule(booked.startAt, booked.endAt)}, jadi tidak perlu mengajukan lab lagi.
+            </Alert>
+          )}
+          {labId && !booked && (
+            <section className="lab-check">
+              <h4>Alatnya mau dipakai di lab?</h4>
+              <p className="muted">Cek dulu jadwal labnya, supaya tidak telanjur pinjam alat tapi labnya penuh.</p>
+              {Number(labId) > 0 && (
+                <LabSchedule
+                  labs={labData?.labs ?? []}
+                  labId={roomLab}
+                  {...window}
+                  onLab={setRoomLab}
+                  onHours={(start, end) => {
+                    setRoomStart(start)
+                    setRoomEnd(end)
+                  }}
+                />
+              )}
+              <div className="choice-grid" role="radiogroup" aria-label="Pakai lab">
+                {(
+                  [
+                    [true, "lab", "Ya, sekalian pinjam lab", "Lab dan alat diajukan bersama dalam satu kali kirim."],
+                    [false, "box", "Tidak, alatnya saja", "Alat dipakai di luar lab, misalnya di lapangan."],
+                  ] as const
+                ).map(([value, icon, label, note]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    role="radio"
+                    aria-checked={useLab === value}
+                    className={useLab === value ? "selected" : ""}
+                    onClick={() => {
+                      setUseLab(value)
+                      setError("")
+                    }}
+                  >
+                    <Icon name={icon} size={22} />
+                    <strong>{label}</strong>
+                    <span>{note}</span>
+                  </button>
+                ))}
+              </div>
+              {useLab && (
+                <div className="form-grid">
+                  <Select
+                    label="Lab yang dipakai"
+                    value={String(roomLab)}
+                    onChange={(id) => setRoomLab(Number(id))}
+                    options={[
+                      ...(roomLab ? [] : [{ value: "0", label: "Pilih lab" }]),
+                      ...(labData?.labs ?? []).map((l) => ({
+                        value: String(l.id),
+                        label: `${l.name} (${schedule.busy.some((b) => b.labId === l.id && clashes(b, window)) ? "penuh" : l.code})`,
+                      })),
+                    ]}
+                  />
+                  <div className="split">
+                    <Field label="Mulai pakai lab" type="time" value={roomStart} onChange={setRoomStart} />
+                    <Field label="Selesai" type="time" value={roomEnd} onChange={setRoomEnd} />
+                  </div>
+                  <Select
+                    label="Jenis kegiatan"
+                    value={activityType}
+                    onChange={setActivityType}
+                    options={[
+                      { value: "", label: "Pilih kegiatan" },
+                      ...roomTypes.map((t) => ({ value: t, label: t })),
+                    ]}
+                  />
+                  <Field label="Judul / mata kuliah" value={activityName} onChange={setActivityName} />
+                </div>
+              )}
+            </section>
+          )}
           {!stock ? (
             <Skeleton rows={4} />
           ) : !labId ? (
@@ -723,6 +874,14 @@ export function LoanForm({ go }: { go: Go }) {
         <SignStep agreed={agreed} onAgree={setAgreed} onSigned={setSigned} onContact={setContact}>
           <Detail label="Jenis">{type === "HARIAN" ? "Harian" : "Penelitian"}</Detail>
           <Detail label="Jadwal">{formatPeriod(fromWib(dateStart, startTime), fromWib(lastDate, endTime))}</Detail>
+          {sendRoom && (
+            <Detail label="Lab">
+              {roomName}, {formatSchedule(fromWib(dateStart, roomStart), fromWib(lastDate, roomEnd))}
+              <small>
+                {activityType}: {activityName}
+              </small>
+            </Detail>
+          )}
           <Detail label="Alat">{chosen.map((e) => `${quantity[e.id]} ${e.name}`).join(", ")}</Detail>
           <Detail label="Keperluan">{purpose}</Detail>
           <Detail label="Jaminan">KTM/KTP asli dititipkan ke Kasubag sampai Surat Bebas Pinjam terbit</Detail>
@@ -780,6 +939,16 @@ export function WalkInForm({ go }: { go: Go }) {
     }
     setBusy(false)
   }
+
+  const gap = !units.length
+    ? "Pilih minimal satu unit alat."
+    : !strokes
+      ? "Peminjam belum tanda tangan."
+      : !signed
+        ? "Simpan tanda tangan Anda dulu."
+        : !card
+          ? "Centang bahwa KTM/KTP sudah diterima."
+          : ""
 
   if (sent)
     return (
@@ -868,7 +1037,7 @@ export function WalkInForm({ go }: { go: Go }) {
       </div>
       <ErrorAlert message={error} />
       <div className="wizard-actions">
-        <Button onClick={submit} disabled={busy || !units.length || !card || !strokes || !signed}>
+        <Button onClick={submit} disabled={busy} missing={gap}>
           {busy ? "Memproses..." : `Serahkan ${units.length || ""} unit`}
           <Icon name="arrow" />
         </Button>
@@ -960,7 +1129,7 @@ export function ClearanceForm({ go }: { go: Go }) {
           </div>
           <ErrorAlert message={error} />
           <div className="wizard-actions">
-            <Button onClick={submit} disabled={busy || !signed || !contact}>
+            <Button onClick={submit} disabled={busy} missing={signingGap(contact, signed, true)}>
               {busy ? "Mengirim..." : "Ajukan surat"}
               <Icon name="arrow" />
             </Button>

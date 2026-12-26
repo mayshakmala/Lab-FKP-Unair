@@ -129,6 +129,7 @@ model RoomBooking {
   lab       Lab                 @relation(fields: [labId], references: [id])
   members   RoomBookingMember[]
   visits    RoomVisitLog[]
+  loans     Loan[]
 
   @@index([labId, startAt, endAt]) // untuk cek jadwal bentrok
   @@index([applicantId])
@@ -212,6 +213,7 @@ model Loan {
   endAt          DateTime
   status         String    @default("PENDING_DOSEN")
   labId          Int? // semua alat dalam satu formulir berasal dari satu lab
+  roomBookingId  Int? // peminjaman lab yang diajukan sekaligus
   dosenId        Int?
   dosenAt        DateTime?
   laboranId      Int? // tahap 1: Laboran yang memutuskan
@@ -229,6 +231,7 @@ model Loan {
   updatedAt      DateTime  @updatedAt
 
   applicant    User?         @relation("LoanApplicant", fields: [applicantId], references: [id])
+  roomBooking  RoomBooking?  @relation(fields: [roomBookingId], references: [id])
   dosen        User?         @relation("LoanDosen", fields: [dosenId], references: [id])
   lab          Lab?          @relation(fields: [labId], references: [id])
   laboran      User?         @relation("LoanLaboran", fields: [laboranId], references: [id])

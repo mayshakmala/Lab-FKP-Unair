@@ -115,6 +115,8 @@ export type RequestDto = {
   actions: Action[]
   documentHref: string | null
   signatures?: SignatureDto[]
+  // Pengajuan lain yang dikirim bersamaan
+  related?: { kind: Kind; id: number; number: string; status: string }[]
   // Peminjaman lab
   lab?: { id: number; code: string; name: string }
   isResearch?: boolean // penelitian/praktikum, memakai formulir 014
