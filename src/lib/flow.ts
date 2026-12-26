@@ -5,6 +5,7 @@ export type Kind = "ruang" | "alat" | "surat"
 
 export const LAB_CLOSE = "17:00" // setelah jam ini pengawasan pindah ke Satpam
 export const CHECKIN_CLOSE = "09:00" // batas check-in penelitian
+export const CHECKIN_REMIND = "07:00" // pengingat dikirim ke yang belum check-in
 export const LOAN_LEAD_DAYS = 3 // peminjaman alat diajukan paling lambat H-3
 
 export const kindLabel: Record<Kind, string> = {
@@ -57,6 +58,16 @@ const steps: Record<string, string> = {
 // Surat bebas pinjam ditandatangani petugas setiap lab, langkahnya LAB-<id lab>
 export const stepLabel = (step: string) => steps[step] ?? "Petugas Lab"
 
+// Kalimat di halaman hasil pindai QR
+export const stepVerb = (step: string) =>
+  ({
+    PEMOHON: "Diajukan oleh",
+    SERAH: "Alat diserahkan oleh",
+    KEMBALI_PEMOHON: "Dinyatakan selesai oleh",
+    KEMBALI: "Diperiksa dan diterima oleh",
+    WADEK: "Diterima oleh",
+  })[step] ?? "Disetujui oleh"
+
 export type TrackNode = {
   label: string
   note: string
@@ -75,18 +86,20 @@ export type Action =
   | "resolve"
   | "checkin"
   | "finish"
-  | "takecard"
-  | "givecard"
+  | "activate"
 
 export type Person = { name: string; identity: string; idCardFile: string | null }
 
 export type SignatureDto = {
+  id: number
   step: string
   label: string
   name: string
   identity: string
   signedAt: string
-  strokes: string
+  witness: string | null // petugas yang menyaksikan, kalau tidak lewat akun sendiri
+  url: string // halaman pemeriksaan
+  qr: string // SVG
   valid: boolean
 }
 
@@ -109,6 +122,7 @@ export type RequestDto = {
     address: string | null
   }
   dosen: string | null
+  dosenId: number | null
   track: TrackNode[]
   rejectReason: string | null
   members: Person[]
@@ -126,8 +140,6 @@ export type RequestDto = {
   // Peminjaman alat
   loanType?: string
   isWalkIn?: boolean
-  idCardHeld?: boolean
-  idCardNote?: string | null
   issueNote?: string | null
   resolvedNote?: string | null
   items?: {
@@ -136,7 +148,7 @@ export type RequestDto = {
     quantity: number
     units: { id: number; unitId: number; code: string; conditionReturn: string | null }[]
   }[]
-  checkInToday?: { at: string; unitIds: number[] } | null
+  checkInToday?: { at: string; unitIds: number[]; activatedBy: string | null } | null
   checkInCount?: number
   // Surat
   labSigns?: { lab: string; officer: string | null; signed: boolean; mine: boolean }[]
@@ -148,7 +160,3 @@ export const isApplicant = (role: Role | string) =>
 
 export const requestKey = (item: { kind: Kind; id: number }) =>
   `${item.kind}-${item.id}`
-
-// Tanda tangan disimpan sebagai path SVG pada kanvas 400 x 150
-export const SIGNATURE_BOX = { width: 400, height: 150 }
-export const signaturePattern = /^(M\d{1,3} \d{1,3}(L\d{1,3} \d{1,3})+)+$/

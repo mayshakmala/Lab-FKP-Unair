@@ -99,7 +99,6 @@ export const roleMeta: Record<
     menus: [
       { label: "Dashboard", section: "", icon: "grid", href: "/dashboard/kasubag-sarpras" },
       { label: "Menunggu Persetujuan", section: "persetujuan", icon: "clipboard", href: "/dashboard/kasubag-sarpras/persetujuan" },
-      { label: "Titipan KTM/KTP", section: "titipan", icon: "user", href: "/dashboard/kasubag-sarpras/titipan" },
       { label: "Dosen dan Petugas", section: "akun", icon: "users", href: "/dashboard/kasubag-sarpras/akun" },
       { label: "Riwayat Persetujuan", section: "riwayat", icon: "clock", href: "/dashboard/kasubag-sarpras/riwayat" },
       { label: "Pemantauan", section: "pemantauan", icon: "eye", href: "/dashboard/kasubag-sarpras/pemantauan" },

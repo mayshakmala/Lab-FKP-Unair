@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { z } from "zod"
 import prisma from "@/lib/prisma"
-import { signaturePattern } from "@/lib/flow"
 import { ApiError, handle } from "@/lib/http"
 import { notifyRole, notifyUser } from "@/lib/notify"
 import { loanFacts, loanInclude, nextNumber, signerOf } from "@/lib/requests"
@@ -15,10 +14,7 @@ const schema = z.object({
   purpose: z.string().trim().min(5, "Keperluan minimal 5 karakter").max(1000),
   endTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Jam kembali wajib diisi"),
   unitIds: z.array(z.number().int().positive()).min(1, "Pilih minimal satu unit alat").max(200),
-  idCardHeld: z.literal(true, {
-    errorMap: () => ({ message: "Terima KTM/KTP peminjam sebagai jaminan terlebih dahulu" }),
-  }),
-  strokes: z.string().max(20_000).regex(signaturePattern, "Peminjam belum tanda tangan"),
+  present: z.literal(true, { errorMap: () => ({ message: "Peminjam belum menyetujui di depan Anda" }) }),
 })
 
 // Peminjaman mendadak: Laboran mencatat dan langsung menyerahkan alat, kembali hari itu juga.
@@ -56,7 +52,6 @@ export const POST = (req: NextRequest) =>
             ...range,
             purpose: data.purpose,
             status: "DIGUNAKAN",
-            idCardHeld: true,
             handedOverById: user.id,
             handedOverAt: new Date(),
             items: {
@@ -72,7 +67,7 @@ export const POST = (req: NextRequest) =>
           },
           include: loanInclude,
         })
-        await sign(tx, "alat", row.id, loanFacts(row, "PEMOHON"), { id: account?.id ?? null, name: data.name, identity: data.identity, strokes: data.strokes }, "PEMOHON")
+        await sign(tx, "alat", row.id, loanFacts(row, "PEMOHON"), { id: account?.id ?? null, name: data.name, identity: data.identity }, "PEMOHON")
         await sign(tx, "alat", row.id, loanFacts(row, "SERAH"), signer, "SERAH")
         return row
       },

@@ -1,17 +1,15 @@
 import type { Metadata } from "next"
 import { notFound, redirect } from "next/navigation"
 import type { ReactNode } from "react"
-import QRCode from "qrcode"
 import { PrintButton } from "@/components/lab/print-button"
-import { SignatureImage } from "@/components/lab/signature"
+import { SignatureQr } from "@/components/lab/signature"
 import prisma from "@/lib/prisma"
 import { getCurrentUser } from "@/lib/current-user"
 import { conditionLabel, kindLabel, type RequestDto, type SignatureDto } from "@/lib/flow"
 import type { CurrentUser } from "@/lib/http"
 import { reportFacts } from "@/lib/report-facts"
 import { buildReport, reportSchema, type ReportSummary } from "@/lib/reports"
-import { documentUrl, loadRequest, loadSignatures } from "@/lib/requests"
-import type { DocKind } from "@/lib/signature"
+import { loadRequest, loadSignatures } from "@/lib/requests"
 import { formatDate, formatDateTime, formatFullDate, formatTime, fromWib } from "@/lib/time"
 
 export const dynamic = "force-dynamic"
@@ -40,15 +38,15 @@ export default async function DocumentPage({ params, searchParams }: Props) {
   return <RequestDocument request={request} />
 }
 
-async function Paper({
+function Paper({
   title,
   form,
   number,
   numberLabel = "Nomor",
   issuedAt,
   signatures = [],
-  verify,
   wide = false,
+  signed = true,
   children,
 }: {
   title: string
@@ -57,12 +55,10 @@ async function Paper({
   numberLabel?: string
   issuedAt?: string
   signatures?: SignatureDto[]
-  verify?: { kind: DocKind; id: number }
   wide?: boolean
+  signed?: boolean
   children: ReactNode
 }) {
-  const url = verify ? documentUrl(verify.kind, verify.id) : null
-  const qr = url ? await QRCode.toString(url, { type: "svg", margin: 0, errorCorrectionLevel: "M" }) : null
   return (
     <main className={`paper-page${wide ? " wide" : ""}`}>
       <div className="paper-tools">
@@ -92,14 +88,10 @@ async function Paper({
         {signatures.length > 0 && (
           <Signatures items={signatures.map((s) => ({ heading: s.label, signature: s }))} />
         )}
-        {qr && url && (
+        {signed && (
           <footer>
-            <div className="qr" dangerouslySetInnerHTML={{ __html: qr }} />
-            <p>
-              Dokumen ini ditandatangani secara digital. Pindai kode QR untuk memeriksa keasliannya, atau buka
-              <br />
-              <span className="mono">{url}</span>
-            </p>
+            Dokumen ini ditandatangani secara elektronik. Setiap QR adalah tanda tangan orang yang namanya tertulis di
+            bawahnya. Pindai untuk melihat siapa yang menandatangani, tanggal, dan jamnya.
           </footer>
         )}
       </article>
@@ -117,7 +109,7 @@ const Signatures = ({ items }: { items: Signed[] }) => (
         s && (
           <figure key={heading}>
             <figcaption>{heading}</figcaption>
-            <SignatureImage strokes={s.strokes} label={`Tanda tangan ${s.name}`} />
+            <SignatureQr signature={s} />
             <strong>{s.name}</strong>
             <span>
               {idLabel} {s.identity || "-"}
@@ -176,7 +168,6 @@ function RequestDocument({ request }: { request: RequestDto }) {
   const common = {
     number: request.number,
     issuedAt: (by("KASUBAG") ?? by("SERAH"))?.signedAt,
-    verify: { kind: request.kind, id: request.id },
   }
   const laboran = by("LABORAN")
   const checked = laboran && (
@@ -220,10 +211,7 @@ function RequestDocument({ request }: { request: RequestDto }) {
           items={[
             "Pengguna selama melaksanakan kegiatan wajib ikut menjaga keamanan dan kebersihan tempat penelitian/praktikum.",
             "Kegiatan pada hari libur/besar wajib diberitahukan ke petugas jaga gedung FPK Unair, minimal 1 (satu) hari sebelum pelaksanaan.",
-            <>
-              Pengguna wajib menyerahkan <b>KTM/KTP asli</b> kepada Kasubag Sarana dan Prasarana, dan dapat diambil
-              setelah ada <b>tanda bukti telah selesai penggunaan sarana prasarana</b> dari petugas laboratorium.
-            </>,
+            "Identitas pengguna diperiksa petugas lewat KTM/KTP digital yang terunggah di sistem. Penggunaan dinyatakan selesai setelah ada tanda bukti dari petugas laboratorium.",
             "Pengguna wajib menaati peraturan yang berlaku di FPK Unair.",
           ]}
         />
@@ -367,14 +355,9 @@ function RequestDocument({ request }: { request: RequestDto }) {
         title="Ketentuan:"
         items={[
           "Peminjam bertanggung jawab atas segala kerusakan dan kehilangan selama pemakaian peralatan/barang.",
-          request.isWalkIn ? (
-            "Peminjam menitipkan KTM/KTP asli kepada petugas lab dan mengembalikan alat pada hari yang sama."
-          ) : (
-            <>
-              Peminjam wajib menyerahkan <b>KTM/KTP asli</b> kepada Kasubag Sarana dan Prasarana, dan dapat diambil
-              setelah ada <b>Surat Keterangan Bebas Pinjaman Administrasi, Alat/Barang</b>.
-            </>
-          ),
+          request.isWalkIn
+            ? "Peminjam mengembalikan alat pada hari yang sama."
+            : "Identitas peminjam diperiksa petugas lewat KTM/KTP digital yang terunggah di sistem. Pinjaman dinyatakan selesai setelah alat/barang dikembalikan ke petugas lab.",
           "Peminjam wajib mengisi log book penggunaan alat/barang dan menaati peraturan yang berlaku di FPK Unair.",
         ]}
       />
@@ -422,7 +405,6 @@ async function ReportDocument({ id }: { id: number }) {
       title={`Laporan ${kindLabel[report.kind as "ruang" | "alat"]}`}
       number={report.number}
       signatures={signatures}
-      verify={{ kind: "laporan", id }}
     >
       <Rows
         rows={[
@@ -442,7 +424,7 @@ async function ReportDraft({ query }: { query: Record<string, string> }) {
   const input = parsed.data
   const data = await buildReport(input)
   return (
-    <Paper title={`Laporan ${kindLabel[input.kind]}`} number="Belum ditandatangani" wide>
+    <Paper title={`Laporan ${kindLabel[input.kind]}`} number="Belum ditandatangani" wide signed={false}>
       <Rows rows={[["Periode", `${formatDate(fromWib(input.from))} – ${formatDate(fromWib(input.to))}`]]} />
       <Summary items={data.summary} />
       <table className="paper-table small">

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server"
 import type { Prisma } from "@prisma/client"
 import { z } from "zod"
 import prisma from "@/lib/prisma"
-import { BLOCKING_STATUSES, RESEARCH_TYPES } from "@/lib/booking"
+import { BLOCKING_STATUSES } from "@/lib/booking"
 import { isApplicant } from "@/lib/flow"
 import { ApiError, handle } from "@/lib/http"
 import {
@@ -18,15 +18,16 @@ import {
   roomDto,
   roomInclude,
 } from "@/lib/requests"
-import { dayRange } from "@/lib/time"
+import { dayRange, wibDate } from "@/lib/time"
 
 export const dynamic = "force-dynamic"
 
 const PAGE = 20
 const schema = z.object({
   kind: z.enum(["ruang", "alat", "surat"]),
-  // queue: menunggu keputusan saya, history: sudah saya putuskan
-  view: z.enum(["all", "queue", "history", "handover", "out", "research", "cards"]).default("all"),
+  // queue: menunggu keputusan saya, history: sudah saya putuskan,
+  // incoming: sudah diajukan tapi belum sampai giliran saya, active: jadwal lab yang belum lewat
+  view: z.enum(["all", "queue", "history", "handover", "out", "research", "incoming", "active"]).default("all"),
   q: z.string().trim().max(100).default(""),
   status: z.string().max(30).default(""),
   date: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/).default(""),
@@ -61,7 +62,9 @@ export const GET = (req: NextRequest) =>
             : { kasubagId: user.id }
         : view === "queue"
           ? { status: isLaboran ? "PENDING_LABORAN" : isDosen ? "PENDING_DOSEN" : "PENDING_KASUBAG" }
-          : {}
+          : view === "incoming" && !guard
+            ? { status: { in: isLaboran ? ["PENDING_DOSEN"] : ["PENDING_DOSEN", "PENDING_LABORAN"] } }
+            : {}
     const applicant: Prisma.UserWhereInput = {
       OR: [{ name: { contains: q } }, { username: { contains: q } }],
     }
@@ -80,15 +83,10 @@ export const GET = (req: NextRequest) =>
           mine,
           byStatus,
           view === "queue" && isLaboran ? { lab: myLab } : {},
-          view === "cards"
-            ? {
-                OR: [
-                  { idCardHeld: true },
-                  { status: "DISETUJUI", activityType: { in: RESEARCH_TYPES }, endAt: { gt: new Date() } },
-                ],
-              }
-            : {},
-          guard ? { status: { in: ["DISETUJUI", "SELESAI"] } } : {},
+          view === "incoming" && isLaboran ? { lab: myLab } : {},
+          view === "active" ? { status: { in: BLOCKING_STATUSES }, endAt: { gt: new Date() } } : {},
+          guard && view === "incoming" ? { status: { in: BLOCKING_STATUSES }, startAt: { gte: dayRange(wibDate()).end } } : {},
+          guard && view !== "incoming" ? { status: { in: ["DISETUJUI", "SELESAI"] } } : {},
           user.role === "SATPAM" ? { isAfterHours: true } : {},
           range ? { startAt: { lt: range.end }, endAt: { gte: range.start } } : {},
           range && !status && !guard
@@ -103,13 +101,13 @@ export const GET = (req: NextRequest) =>
         prisma.roomBooking.findMany({
           where,
           include: roomInclude,
-          orderBy: date ? { startAt: "asc" } : orderBy,
+          orderBy: date || (guard && view === "incoming") ? { startAt: "asc" } : orderBy,
           skip,
           take,
         }),
         prisma.roomBooking.count({ where }),
       ])
-      const visible = guard && date ? rows.filter((r) => canGuard(user.role, r)) : rows
+      const visible = guard && (date || view === "incoming") ? rows.filter((r) => canGuard(user.role, r)) : rows
       return { items: visible.map((r) => roomDto(r, user)), total, pageSize: PAGE }
     }
 
@@ -121,10 +119,9 @@ export const GET = (req: NextRequest) =>
           status === "TERLAMBAT"
             ? { status: "DIGUNAKAN", endAt: { lt: new Date() } }
             : byStatus,
-          isLaboran && ["queue", "handover", "out"].includes(view)
+          isLaboran && ["queue", "incoming", "handover", "out"].includes(view)
             ? { OR: [{ labId: null }, { lab: myLab }] }
             : {},
-          view === "cards" ? { isWalkIn: false, OR: [{ idCardHeld: true }, { status: "DISETUJUI" }] } : {},
           view === "handover" ? { status: "DISETUJUI" } : {},
           view === "out" ? { status: { in: ["DIGUNAKAN", "BELUM_LENGKAP"] } } : {},
           view === "research" ? { status: "DIGUNAKAN", type: "PENELITIAN" } : {},
@@ -154,6 +151,7 @@ export const GET = (req: NextRequest) =>
       AND: [
         own,
         byStatus,
+        view === "incoming" ? { status: "PENDING" } : {},
         view === "queue" ? (isLaboran ? { id: { in: waiting } } : { status: "PENDING_KASUBAG" }) : {},
         view === "history" ? { decidedById: user.id } : {},
         q ? { OR: [{ number: { contains: q } }, { applicant }] } : {},

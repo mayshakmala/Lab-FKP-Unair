@@ -54,7 +54,7 @@ export const GET = () =>
       const myLab = { OR: [{ officerId: null }, { officerId: user.id }] }
       const lab = { OR: [{ labId: null }, { lab: myLab }] }
       const myLabs = await prisma.lab.findMany({ where: { isActive: true, ...myLab }, select: { id: true } })
-      const [rooms, loans, letters, handover, dueToday, late, issues, research, checkedIn] =
+      const [rooms, loans, letters, handover, dueToday, late, issues, research, checkedIn, incoming] =
         await Promise.all([
           prisma.roomBooking.count({ where: { status: "PENDING_LABORAN", lab: myLab } }),
           prisma.loan.count({ where: { status: "PENDING_LABORAN", ...lab } }),
@@ -65,24 +65,28 @@ export const GET = () =>
           prisma.loan.count({ where: { ...lab, status: "BELUM_LENGKAP" } }),
           prisma.loan.count({ where: { status: "DIGUNAKAN", type: "PENELITIAN" } }),
           prisma.loanCheckIn.count({ where: { date: wibDate(), loan: { status: "DIGUNAKAN" } } }),
+          Promise.all([
+            prisma.roomBooking.count({ where: { status: "PENDING_DOSEN", lab: myLab } }),
+            prisma.loan.count({ where: { status: "PENDING_DOSEN", ...lab } }),
+          ]).then(([a, b]) => a + b),
         ])
-      return { pending: rooms + loans + letters, handover, dueToday, late, issues, research, checkedIn }
+      return { pending: rooms + loans + letters, handover, dueToday, late, issues, research, checkedIn, incoming }
     }
 
     if (user.role === "KASUBAG_SARPRAS") {
-      const [rooms, afterHours, loans, letters, cards, approvedRooms, approvedLoans] = await Promise.all([
+      const [rooms, afterHours, loans, letters, incoming, approvedRooms, approvedLoans] = await Promise.all([
         prisma.roomBooking.count({ where: { status: "PENDING_KASUBAG" } }),
         prisma.roomBooking.count({ where: { status: "PENDING_KASUBAG", isAfterHours: true } }),
         prisma.loan.count({ where: { status: "PENDING_KASUBAG" } }),
         prisma.clearanceLetter.count({ where: { status: "PENDING_KASUBAG" } }),
         Promise.all([
-          prisma.loan.count({ where: { idCardHeld: true, isWalkIn: false } }),
-          prisma.roomBooking.count({ where: { idCardHeld: true } }),
+          prisma.loan.count({ where: { status: { in: ["PENDING_DOSEN", "PENDING_LABORAN"] } } }),
+          prisma.roomBooking.count({ where: { status: { in: ["PENDING_DOSEN", "PENDING_LABORAN"] } } }),
         ]).then(([a, b]) => a + b),
         prisma.roomBooking.count({ where: { kasubagId: user.id, kasubagAt: today, status: { not: "DITOLAK" } } }),
         prisma.loan.count({ where: { kasubagId: user.id, kasubagAt: today, status: { not: "DITOLAK" } } }),
       ])
-      return { rooms, afterHours, loans, letters, cards, approvedToday: approvedRooms + approvedLoans }
+      return { rooms, afterHours, loans, letters, incoming, approvedToday: approvedRooms + approvedLoans }
     }
 
     if (user.role !== "WADEK") return {}

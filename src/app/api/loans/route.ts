@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server"
 import prisma from "@/lib/prisma"
-import { bookingSchema, isResearch, loanSchema } from "@/lib/booking"
+import { BLOCKING_STATUSES, bookingSchema, isResearch, loanSchema } from "@/lib/booking"
 import { LOAN_LEAD_DAYS } from "@/lib/flow"
 import { ApiError, handle } from "@/lib/http"
-import { notifyOfficer, notifyUser } from "@/lib/notify"
 import {
   createRoomBooking,
   loanFacts,
@@ -13,6 +12,7 @@ import {
   requireAddress,
   signerOf,
   tellNewRoom,
+  tellSubmitted,
 } from "@/lib/requests"
 import { sign } from "@/lib/signature"
 import { availability } from "@/lib/stock"
@@ -28,8 +28,21 @@ export const POST = (req: NextRequest) =>
     if (endAt <= startAt) throw new ApiError("Waktu selesai harus setelah waktu mulai")
     if (data.type === "PENELITIAN" && data.dateEnd <= data.dateStart)
       throw new ApiError("Peminjaman penelitian minimal berjalan dua hari")
+    if (startAt <= new Date()) throw new ApiError("Jadwal sudah lewat")
+    const linked = data.roomBookingId
+      ? await prisma.roomBooking.findFirst({
+          where: { id: data.roomBookingId, applicantId: user.id, status: { in: BLOCKING_STATUSES } },
+        })
+      : null
+    if (data.roomBookingId) {
+      if (!linked) throw new ApiError("Jadwal lab itu sudah tidak aktif. Isi jadwal alatnya manual.", 409)
+      if (data.room) throw new ApiError("Labnya sudah diajukan")
+      if (data.dateStart < wibDate(linked.startAt) || wibDate(endAt) > wibDate(linked.endAt))
+        throw new ApiError("Tanggal alat harus di dalam jadwal labnya")
+    }
+    // Alat untuk jadwal lab yang sudah ada tidak terkena batas H-3
     const earliest = addDays(wibDate(), LOAN_LEAD_DAYS)
-    if (data.dateStart < earliest)
+    if (!linked && data.dateStart < earliest)
       throw new ApiError(
         `Peminjaman alat diajukan paling lambat H-${LOAN_LEAD_DAYS}. Tanggal paling awal: ${formatDate(fromWib(earliest))}. Untuk kebutuhan mendadak, datang langsung ke Laboran.`
       )
@@ -77,7 +90,7 @@ export const POST = (req: NextRequest) =>
             endAt,
             purpose: data.purpose,
             labId: [...labIds][0],
-            roomBookingId: booking?.id,
+            roomBookingId: booking?.id ?? linked?.id,
             ...first,
             members: { create: data.members },
             items: { create: data.items },
@@ -96,7 +109,6 @@ export const POST = (req: NextRequest) =>
       body: `${user.name} mengajukan ${loan.items.length} jenis alat, ${formatPeriod(startAt, endAt)}.`,
       open: `alat-${loan.id}`,
     }
-    if (loan.dosenId) await notifyUser(loan.dosenId, { ...message, section: "" })
-    else await notifyOfficer(loan.lab?.officerId, { ...message, section: "persetujuan" })
+    await tellSubmitted(message, loan.dosenId, loan.lab?.officerId)
     return NextResponse.json({ id: loan.id, number: loan.number, roomNumber: booking?.number ?? null }, { status: 201 })
   })

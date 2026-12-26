@@ -1,6 +1,6 @@
 "use client"
 
-import type { ReactNode } from "react"
+import { useState, type ReactNode } from "react"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { RequestList } from "@/components/lab/request-list"
@@ -35,6 +35,30 @@ const LabUsers = dynamic<{ security: boolean }>(() => views().then((m) => m.LabU
 const Reports = dynamic<{ canAccept: boolean }>(() => views().then((m) => m.Reports), { loading })
 const Staff = dynamic(() => views().then((m) => m.Staff), { loading })
 const Profil = dynamic(() => views().then((m) => m.Profil), { loading })
+
+// Peminjam yang datang langsung: pinjaman baru, atau penelitian yang telat check-in
+function WalkInPage({ go }: GoProps) {
+  const [late, setLate] = useState(false)
+  return (
+    <>
+      <div className="segmented walk-in-tabs" role="tablist">
+        {[false, true].map((value) => (
+          <button
+            key={String(value)}
+            type="button"
+            role="tab"
+            aria-selected={late === value}
+            className={late === value ? "active" : ""}
+            onClick={() => setLate(value)}
+          >
+            {value ? "Telat check-in" : "Peminjaman baru"}
+          </button>
+        ))}
+      </div>
+      {late ? <ResearchCheckIns /> : <WalkInForm go={go} />}
+    </>
+  )
+}
 
 const listPage = (title: string, text: string, list: ReactNode) => (
   <section>
@@ -86,7 +110,7 @@ function page(role: Role, section: string, go: Go): ReactNode {
         case "penyerahan":
           return listPage(
             "Penyerahan Alat",
-            "Sudah disetujui Kasubag. Alat bisa diserahkan setelah KTM/KTP dititipkan ke Kasubag.",
+            "Sudah disetujui Kasubag. Alat diserahkan mulai tanggal pinjamnya.",
             <RequestList key={section} kinds={["alat"]} view="handover" emptyIcon="handover" emptyTitle="Tidak ada yang perlu diserahkan" />
           )
         case "pengembalian":
@@ -96,7 +120,7 @@ function page(role: Role, section: string, go: Go): ReactNode {
             <RequestList key={section} kinds={["alat"]} view="out" emptyIcon="return" emptyTitle="Semua alat sudah kembali" />
           )
         case "walk-in":
-          return <WalkInForm go={go} />
+          return <WalkInPage go={go} />
         case "check-in":
           return <ResearchCheckIns />
         case "jadwal":
@@ -114,12 +138,6 @@ function page(role: Role, section: string, go: Go): ReactNode {
             "Menunggu Persetujuan",
             "Semua yang di sini sudah disetujui dosen dan Laboran.",
             <RequestList key={section} kinds={["ruang", "alat", "surat"]} view="queue" filters={false} emptyIcon="check" emptyTitle="Semua sudah diputuskan" />
-          )
-        case "titipan":
-          return listPage(
-            "Titipan KTM/KTP",
-            "Terima KTM/KTP asli setelah request disetujui, lalu kembalikan setelah tanda bukti selesai atau surat bebas pinjam terbit.",
-            <RequestList key={section} kinds={["alat", "ruang"]} view="cards" filters={false} emptyIcon="user" emptyTitle="Tidak ada titipan" />
           )
         case "akun":
           return <Staff />

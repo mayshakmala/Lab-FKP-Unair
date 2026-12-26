@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { Icon } from "@/components/lab/icons"
-import { MySignature, SignatureImage, SignaturePad } from "@/components/lab/signature"
+import { PresentCheck, SignNote, SignatureQr } from "@/components/lab/signature"
 import {
   Alert,
   Button,
@@ -16,14 +16,14 @@ import {
   TextArea,
   Track,
 } from "@/components/lab/ui"
-import { conditionLabel, kindLabel, statusMeta, type Action, type RequestDto } from "@/lib/flow"
+import { CHECKIN_CLOSE, conditionLabel, kindLabel, statusMeta, type Action, type RequestDto } from "@/lib/flow"
 import { api, errorText, useApi } from "@/lib/client"
-import { formatDateTime } from "@/lib/time"
+import { formatDateTime, formatTime, wibTime } from "@/lib/time"
 
 type FreeUnit = { id: number; code: string; equipmentId: number }
 
 // Langkah yang butuh isian sebelum dikirim
-const NEEDS_FORM: Action[] = ["approve", "reject", "handover", "return", "resolve", "checkin", "finish"]
+const NEEDS_FORM: Action[] = ["approve", "reject", "handover", "return", "resolve", "checkin", "activate", "finish"]
 
 const actionLabel: Record<Action, string> = {
   approve: "Setujui",
@@ -36,8 +36,7 @@ const actionLabel: Record<Action, string> = {
   resolve: "Selesaikan masalah",
   checkin: "Check-in hari ini",
   finish: "Periksa lab dan selesaikan",
-  takecard: "Terima KTM/KTP",
-  givecard: "Kembalikan KTM/KTP",
+  activate: "Aktifkan untuk hari ini",
 }
 
 const doneLabel: Record<Action, string> = {
@@ -50,9 +49,8 @@ const doneLabel: Record<Action, string> = {
   return: "Pengembalian tercatat.",
   resolve: "Masalah selesai dan pinjaman ditutup.",
   checkin: "Check-in tercatat. Selamat meneliti.",
-  finish: "Tanda bukti selesai terbit. Kasubag diberi tahu untuk mengembalikan KTM/KTP.",
-  takecard: "KTM/KTP tercatat dititipkan.",
-  givecard: "KTM/KTP tercatat sudah dikembalikan.",
+  finish: "Tanda bukti selesai terbit.",
+  activate: "Pinjaman hari ini aktif lagi. Peminjam sudah diberi tahu.",
 }
 
 export default function RequestDrawer({
@@ -205,7 +203,15 @@ function RequestFacts({ request }: { request: RequestDto }) {
             ))}
           </Detail>
         )}
-        {request.idCardNote && <Detail label="KTM/KTP">{request.idCardNote}</Detail>}
+        {request.loanType === "PENELITIAN" && request.status === "DIGUNAKAN" && (
+          <Detail label="Check-in hari ini">
+            {request.checkInToday
+              ? `${formatTime(request.checkInToday.at)}${request.checkInToday.activatedBy ? `, diaktifkan ${request.checkInToday.activatedBy}` : ""}`
+              : wibTime() < CHECKIN_CLOSE
+                ? "Belum, batasnya 09.00"
+                : "Tidak check-in, dianggap tidak dipinjam hari ini"}
+          </Detail>
+        )}
         {request.checkInCount !== undefined && request.loanType === "PENELITIAN" && (
           <Detail label="Check-in">
             {request.checkInCount} kali
@@ -312,10 +318,11 @@ function RequestFacts({ request }: { request: RequestDto }) {
       {!!request.signatures?.length && (
         <section className="drawer-section">
           <h3>Tanda tangan digital</h3>
+          <p className="muted">Pindai atau tekan QR-nya untuk melihat siapa yang menandatangani dan kapan.</p>
           <div className="signature-row">
             {request.signatures.map((signature) => (
               <figure key={signature.step}>
-                <SignatureImage strokes={signature.strokes} label={`Tanda tangan ${signature.name}`} />
+                <SignatureQr signature={signature} />
                 <figcaption>
                   <small>{signature.label}</small>
                   <strong>{signature.name}</strong>
@@ -356,9 +363,8 @@ function ActionForm({
   const units = (request.items ?? []).flatMap((item) =>
     item.units.map((unit) => ({ ...unit, name: item.name }))
   )
-  const [signed, setSigned] = useState(false)
   const [text, setText] = useState("")
-  const [strokes, setStrokes] = useState("")
+  const [present, setPresent] = useState(false)
   const [picked, setPicked] = useState<Record<string, number>>({})
   const [conditions, setConditions] = useState<Record<number, string>>(() =>
     Object.fromEntries(units.map((u) => [u.id, "BAIK"]))
@@ -389,14 +395,14 @@ function ActionForm({
 
   const submit = () => {
     if (action === "reject") onSubmit({ reason: text })
-    else if (action === "resolve") onSubmit({ note: text, strokes })
+    else if (action === "resolve") onSubmit({ note: text, present })
     else if (action === "handover") onSubmit({ unitIds: chosen })
-    else if (action === "finish") onSubmit({ strokes })
-    else if (action === "checkin") onSubmit({ unitIds: using })
+    else if (action === "finish") onSubmit({ present })
+    else if (action === "checkin" || action === "activate") onSubmit({ unitIds: using })
     else if (action === "return")
       onSubmit({
         units: units.map((u) => ({ id: u.id, condition: conditions[u.id] })),
-        ...(complete ? { strokes } : { issueNote: text }),
+        ...(complete ? { present } : { issueNote: text }),
       })
     else onSubmit({})
   }
@@ -404,15 +410,13 @@ function ActionForm({
   const needsText = action === "reject" || action === "resolve" || (action === "return" && !complete)
   const missing = !unitsReady
     ? "Kode unit belum lengkap atau ada yang dipilih dua kali."
-    : action === "checkin" && !using.length
+    : (action === "checkin" || action === "activate") && !using.length
       ? "Pilih minimal satu alat yang dipakai."
       : needsText && text.trim().length < 5
         ? "Isi catatannya dulu, minimal 5 karakter."
-        : needsUser && !strokes
-          ? `Minta ${request.applicant.name} tanda tangan dulu.`
-          : needsSignature && !signed
-            ? "Simpan tanda tangan Anda dulu."
-            : ""
+        : needsUser && !present
+          ? `Centang dulu kalau ${request.applicant.name} sudah menyetujui.`
+          : ""
 
   return (
     <section className="action-form" ref={top}>
@@ -485,7 +489,7 @@ function ActionForm({
           {complete ? (
             <p>
               {request.isWalkIn
-                ? "Semua unit kembali baik. Kembalikan KTM/KTP peminjam setelah ini."
+                ? "Semua unit kembali baik."
                 : "Semua unit kembali baik dan sudah dicek."}
             </p>
           ) : (
@@ -517,7 +521,7 @@ function ActionForm({
       )}
 
       {action === "finish" && (
-        <p>Pastikan lab sudah diperiksa dan dalam kondisi baik. Setelah ini KTM/KTP bisa diambil di Kasubag.</p>
+        <p>Pastikan lab sudah diperiksa dan dalam kondisi baik. Setelah ini tanda bukti selesai langsung terbit.</p>
       )}
 
       {action === "approve" && request.labSigns && request.status === "PENDING" && (
@@ -531,7 +535,7 @@ function ActionForm({
         </p>
       )}
 
-      {action === "checkin" && (
+      {(action === "checkin" || action === "activate") && (
         <>
           <p>Pilih alat yang dipakai hari ini. Yang tidak dipilih dilepas ke stok untuk hari ini saja.</p>
           {units.map((unit) => (
@@ -556,18 +560,13 @@ function ActionForm({
       )}
 
       {needsUser && (
-        <div className="field">
-          <span>Tanda tangan {request.applicant.name}</span>
-          <SignaturePad value={strokes} onChange={setStrokes} />
-        </div>
+        <PresentCheck checked={present} onChange={setPresent}>
+          <strong>{request.applicant.name}</strong> hadir di depan saya dan menyetujui bahwa{" "}
+          {request.kind === "ruang" ? "pemakaian labnya sudah selesai" : "alatnya sudah dikembalikan"}.
+        </PresentCheck>
       )}
 
-      {needsSignature && (
-        <div className="field">
-          <span>Tanda tangan Anda</span>
-          <MySignature onReady={setSigned} />
-        </div>
-      )}
+      {needsSignature && <SignNote />}
 
       <div className="row-end">
         <Button variant="secondary" onClick={onCancel} disabled={busy}>

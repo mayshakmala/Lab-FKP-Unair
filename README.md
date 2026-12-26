@@ -19,12 +19,17 @@ Mengikuti empat formulir FPK. Setiap tahap mengirim notifikasi ke orang berikutn
 | Proses | Formulir | Urutan |
 |--------|----------|--------|
 | Lab untuk ujian, seminar, kuliah | 003/FPK/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → dicatat masuk/keluar → lab dikunci |
-| Lab untuk penelitian/praktikum | 014/PSPP/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → titip KTM/KTP di Kasubag → masuk/keluar tiap hari → tanda bukti selesai (pengguna dan petugas lab) → KTM/KTP dikembalikan |
-| Alat | 004/PPAL/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → titip KTM/KTP di Kasubag → penyerahan → pengembalian (peminjam dan petugas lab) → surat bebas pinjam → KTM/KTP dikembalikan |
+| Lab untuk penelitian/praktikum | 014/PSPP/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → masuk/keluar tiap hari → tanda bukti selesai (pengguna dan petugas lab) |
+| Alat | 004/PPAL/SP/2014 | Pemohon → Dosen → Laboran → Kasubag → penyerahan → pengembalian (peminjam dan petugas lab) → surat bebas pinjam |
 | Surat bebas pinjam | 015/SKBPAABL/SIP/2014 | Pemohon → petugas semua lab → Kasubag |
 
 Waktu memilih alat, pemohon ditanya apakah alatnya dipakai di lab. Jadwal lab di tanggal itu langsung tampil, lengkap dengan peringatan kalau penuh serta pilihan jam dan lab lain. Lab dan alat bisa dikirim sekaligus; kalau salah satunya tidak tersedia, keduanya tidak tersimpan. Setelah terkirim, masing-masing disetujui sendiri-sendiri.
 
+- Tanda tangan berupa QR, satu untuk tiap orang. Hasil pindainya menampilkan nama, jabatan, tanggal, jam, dan apakah isi dokumennya masih sama dengan saat ditandatangani. Selama `npm run dev`, QR memakai alamat Wi-Fi laptop, jadi HP di Wi-Fi yang sama bisa memindainya. Setelah online, isi `PUBLIC_URL`.
+- KTM/KTP cukup diunggah saat mendaftar, tidak ada penitipan kartu fisik.
+- Begitu diajukan, request langsung terlihat oleh dosen, Laboran, Kasubag, dan Wakil Dekan, lengkap dengan posisinya. Halaman menyegarkan diri tiap 10 detik.
+- Alat diajukan minimal H-3 (`LOAN_LEAD_DAYS` di `src/lib/flow.ts`), kecuali untuk jadwal lab yang sudah diajukan.
+- Penelitian wajib check-in sebelum 09.00. Pukul 07.00 yang belum check-in diingatkan lewat notifikasi dan email (isi `SMTP_*` di `.env`, dan server harus menyala). Yang telat bisa diaktifkan Laboran di menu Peminjaman Walk-in atau Check-in Penelitian.
 - Pemohon eksternal boleh tanpa dosen FPK, jadi langsung ke Laboran.
 - Penjaga Lab mengawasi sampai 17.00, Satpam setelahnya. Keduanya bisa mencatat lab sudah dikunci.
 - Jadwal hari Sabtu dan Minggu diajukan minimal H-1. Libur nasional belum dikenali otomatis.

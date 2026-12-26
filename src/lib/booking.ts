@@ -1,6 +1,6 @@
 import { z } from "zod"
 import { LAB_CLOSE } from "@/lib/flow"
-import { fromWib, isWeekend, wibDate } from "@/lib/time"
+import { addDays, fromWib, isWeekend, wibDate, wibTime } from "@/lib/time"
 
 // File ini dipakai di server dan client, jadi jangan import prisma di sini.
 
@@ -8,7 +8,7 @@ export const PENDING_STATUSES = ["PENDING_DOSEN", "PENDING_LABORAN", "PENDING_KA
 // Status yang membuat jadwal lab dianggap terisi
 export const BLOCKING_STATUSES = [...PENDING_STATUSES, "DISETUJUI"]
 
-// Formulir 014/PSPP/SP/2014: bisa beberapa hari, KTM/KTP dititipkan ke Kasubag
+// Formulir 014/PSPP/SP/2014: bisa beberapa hari
 export const RESEARCH_TYPES = ["Penelitian", "Praktikum"]
 // Formulir 003/FPK/SP/2014: satu kali kegiatan
 export const ACADEMIC_TYPES = ["Ujian PKL", "Seminar Proposal", "Seminar Hasil", "Ujian Skripsi", "Kuliah"]
@@ -77,6 +77,20 @@ export const isAfterHours = (endTime: string) => endTime > LAB_CLOSE
 
 // ---------- Peminjaman alat ----------
 
+// Jadwal alat yang sama dengan jadwal lab, dimulai dari hari terdekat yang belum lewat
+export function periodOfRoom(room: { startAt: string; endAt: string }, now = new Date()) {
+  const startTime = wibTime(room.startAt)
+  const dateEnd = wibDate(room.endAt)
+  let dateStart = wibDate(room.startAt)
+  if (fromWib(dateStart, startTime) <= now) {
+    dateStart = wibDate(now)
+    if (fromWib(dateStart, startTime) <= now) dateStart = addDays(dateStart, 1)
+  }
+  if (dateStart > dateEnd) return null
+  const type: "HARIAN" | "PENELITIAN" = dateStart === dateEnd ? "HARIAN" : "PENELITIAN"
+  return { type, dateStart, dateEnd, startTime, endTime: wibTime(room.endAt) }
+}
+
 const dateField = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal wajib diisi")
 const timeField = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Jam wajib diisi")
 
@@ -101,6 +115,8 @@ export const loanSchema = loanPeriodSchema.extend({
     )
     .min(1, "Pilih minimal satu alat")
     .refine((items) => new Set(items.map((i) => i.equipmentId)).size === items.length, "Alat tidak boleh ganda"),
+  // Alat untuk jadwal lab yang sudah diajukan sebelumnya
+  roomBookingId: z.number().int().positive().optional(),
   // Diisi kalau labnya diajukan sekalian. Tanggalnya sama dengan tanggal pinjam alat.
   room: z
     .object({

@@ -2,8 +2,8 @@ import { NextRequest } from "next/server"
 import type { Prisma } from "@prisma/client"
 import { z } from "zod"
 import prisma from "@/lib/prisma"
-import { BLOCKING_STATUSES, RESEARCH_TYPES, isResearch } from "@/lib/booking"
-import { CHECKIN_CLOSE, LAB_CLOSE, kindLabel, signaturePattern, type Kind } from "@/lib/flow"
+import { BLOCKING_STATUSES, isResearch } from "@/lib/booking"
+import { CHECKIN_CLOSE, LAB_CLOSE, kindLabel, type Kind } from "@/lib/flow"
 import { ApiError, handle, type CurrentUser } from "@/lib/http"
 import type { Role } from "@/lib/lab"
 import { notifyOfficer, notifyRole, notifyUser } from "@/lib/notify"
@@ -14,7 +14,6 @@ import {
   letterFacts,
   letterInclude,
   loadRequest,
-  loanCleared,
   loanFacts,
   loanInclude,
   mayDecide,
@@ -26,7 +25,7 @@ import {
   signerOf,
 } from "@/lib/requests"
 import { sign, type Signer } from "@/lib/signature"
-import { freeUnits } from "@/lib/stock"
+import { availability, freeUnits, nowUntil } from "@/lib/stock"
 import { formatPeriod, formatSchedule, hasWeekend, wibDate, wibTime } from "@/lib/time"
 
 export const dynamic = "force-dynamic"
@@ -35,7 +34,7 @@ type Params = { params: { kind: string; id: string } }
 type Tx = Prisma.TransactionClient
 
 const note = z.string().trim().max(500)
-const strokes = z.string().max(20_000).regex(signaturePattern, "Pengguna belum tanda tangan")
+const present = z.literal(true, { errorMap: () => ({ message: "Pengguna belum menyetujui di depan petugas" }) })
 const ids = z.array(z.number().int().positive())
 const actionSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("approve") }),
@@ -57,13 +56,12 @@ const actionSchema = z.discriminatedUnion("action", [
       })
     ),
     issueNote: note.optional(),
-    strokes: strokes.optional(),
+    present: present.optional(),
   }),
-  z.object({ action: z.literal("resolve"), note: note.min(5, "Catatan minimal 5 karakter"), strokes }),
-  z.object({ action: z.literal("finish"), strokes }),
-  z.object({ action: z.literal("takecard") }),
-  z.object({ action: z.literal("givecard") }),
+  z.object({ action: z.literal("resolve"), note: note.min(5, "Catatan minimal 5 karakter"), present }),
+  z.object({ action: z.literal("finish"), present }),
   z.object({ action: z.literal("checkin"), unitIds: ids.min(1, "Pilih minimal satu alat") }),
+  z.object({ action: z.literal("activate"), unitIds: ids.min(1, "Pilih minimal satu alat") }),
 ])
 type Input = z.infer<typeof actionSchema>
 
@@ -166,26 +164,26 @@ async function tellDecision(
   else await notifyRole(["KASUBAG_SARPRAS"], message)
 }
 
-// Yang sudah sempat menerima pengajuan diberi tahu kalau pemohon membatalkan
+// Semua yang dikabari saat pengajuan masuk juga dikabari kalau pemohon membatalkan
 async function tellCancelled(kind: "ruang" | "alat", row: Pending, body: string) {
   const message = { title: `${kindLabel[kind]} dibatalkan`, body, section: "pemantauan", open: `${kind}-${row.id}` }
   await notifyUser(row.dosenId, message)
-  if (row.status !== "PENDING_DOSEN") await notifyOfficer(row.lab?.officerId, message)
-  if (["PENDING_KASUBAG", "DISETUJUI"].includes(row.status)) await notifyRole(["KASUBAG_SARPRAS"], message)
+  await notifyOfficer(row.lab?.officerId, message)
+  await notifyRole(["KASUBAG_SARPRAS"], message)
 }
 
-// Tanda bukti selesai: pengguna tanda tangan di depan petugas, lalu petugas ikut menandatangani
+// Tanda bukti selesai: pengguna menyetujui di depan petugas, lalu petugas ikut menandatangani
 async function signFinished(
   tx: Tx,
   kind: "ruang" | "alat",
   id: number,
   facts: Record<string, unknown>,
   person: { id: number | null; name: string; identity: string },
-  strokes: string | undefined,
+  present: boolean | undefined,
   officer: Signer
 ) {
-  if (!strokes) throw new ApiError("Pengguna belum tanda tangan")
-  await sign(tx, kind, id, facts, { ...person, strokes }, "KEMBALI_PEMOHON")
+  if (!present) throw new ApiError("Pengguna belum menyetujui di depan petugas")
+  await sign(tx, kind, id, facts, person, "KEMBALI_PEMOHON")
   await sign(tx, kind, id, facts, officer, "KEMBALI")
 }
 
@@ -224,10 +222,7 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
       return { row, step }
     })
     const schedule = `${row.lab.name}, ${formatSchedule(row.startAt, row.endAt)}`
-    const next = isResearch(row.activityType)
-      ? "Titipkan KTM/KTP asli ke Kasubag Sarpras sebelum mulai."
-      : "Surat izinnya sudah bisa dibuka."
-    await tellDecision("ruang", row, step, schedule, next, user)
+    await tellDecision("ruang", row, step, schedule, "Surat izinnya sudah bisa dibuka.", user)
     if (!step.approve) await tellLoansRemain(row)
     if (step.final) {
       const holiday = hasWeekend(wibDate(row.startAt), wibDate(row.endAt))
@@ -243,24 +238,6 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
     return
   }
 
-  if (input.action === "takecard" || input.action === "givecard") {
-    if (user.role !== "KASUBAG_SARPRAS") throw forbidden()
-    const take = input.action === "takecard"
-    const { count } = await prisma.roomBooking.updateMany({
-      where: {
-        id,
-        idCardHeld: !take,
-        status: take ? "DISETUJUI" : { in: ["SELESAI", "DIBATALKAN", "KEDALUWARSA"] },
-        activityType: { in: RESEARCH_TYPES },
-      },
-      data: { idCardHeld: take },
-    })
-    if (!count) throw stale()
-    const row = await load(prisma)
-    await tellCard("ruang", row, take, "Anda sudah bisa masuk lab sesuai jadwal.")
-    return
-  }
-
   if (input.action === "enter" || input.action === "exit") {
     const type = input.action === "enter" ? "MASUK" : "KELUAR"
     const { row, finished } = await prisma.$transaction(async (tx) => {
@@ -271,8 +248,6 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
       if (row.status !== "DISETUJUI" || (type === "MASUK") === isInside(row)) throw stale()
       if (type === "MASUK") {
         if (wibDate(row.startAt) > today || wibDate(row.endAt) < today) throw stale()
-        if (research && !row.idCardHeld)
-          throw new ApiError("KTM/KTP belum dititipkan ke Kasubag Sarpras, jadi belum boleh masuk.", 409)
       }
       await tx.roomVisitLog.create({
         data: { bookingId: id, type, staffId: user.id, note: input.note || null },
@@ -305,19 +280,19 @@ async function actOnRoom(id: number, input: Input, user: CurrentUser) {
       const officer = await signerOf(tx, user.id)
       await tx.roomBooking.update({ where: { id }, data: { status: "SELESAI" } })
       const { applicant } = row
-      await signFinished(tx, "ruang", id, roomFacts(row), { id: applicant.id, name: applicant.name, identity: applicant.username }, input.strokes, officer)
+      await signFinished(tx, "ruang", id, roomFacts(row), { id: applicant.id, name: applicant.name, identity: applicant.username }, input.present, officer)
       return row
     })
     await notifyUser(row.applicantId, {
       title: "Tanda bukti selesai terbit",
-      body: `${row.number} selesai dan lab sudah diperiksa. Ambil KTM/KTP Anda di Kasubag Sarpras.`,
+      body: `${row.number} selesai dan lab sudah diperiksa. Buktinya bisa dibuka di menu Dokumen.`,
       section: "request",
       open,
     })
     await notifyRole(["KASUBAG_SARPRAS"], {
-      title: "KTM/KTP bisa dikembalikan",
-      body: `${row.applicant.name} sudah selesai memakai ${row.lab.name}.`,
-      section: "titipan",
+      title: "Pemakaian lab selesai",
+      body: `${row.applicant.name} sudah selesai memakai ${row.lab.name}, dan labnya sudah diperiksa.`,
+      section: "pemantauan",
       open,
     })
     return
@@ -342,19 +317,6 @@ async function tellLoansRemain(row: {
 
 const guards = (row: { startAt: Date; isAfterHours: boolean }) =>
   (["PENJAGA_LAB", "SATPAM"] as Role[]).filter((role) => canGuard(role, row))
-
-const tellCard = (
-  kind: "ruang" | "alat",
-  row: { id: number; number: string; applicantId: number | null },
-  taken: boolean,
-  next: string
-) =>
-  notifyUser(row.applicantId, {
-    title: taken ? "KTM/KTP diterima Kasubag" : "KTM/KTP sudah dikembalikan",
-    body: `${row.number}. ${taken ? next : "Terima kasih, semua kewajiban sudah selesai."}`,
-    section: "request",
-    open: `${kind}-${row.id}`,
-  })
 
 const loadLoan = (tx: Tx, id: number) => tx.loan.findUniqueOrThrow({ where: { id }, include: loanInclude })
 
@@ -384,32 +346,12 @@ async function actOnLoan(id: number, input: Input, user: CurrentUser) {
       return { row, step }
     })
     const detail = `${row.items.map((i) => `${i.quantity} ${i.equipment.name}`).join(", ")}, ${formatPeriod(row.startAt, row.endAt)}`
-    await tellDecision("alat", row, step, detail, "Titipkan KTM/KTP asli ke Kasubag Sarpras, lalu ambil alatnya di petugas lab.", user)
+    await tellDecision("alat", row, step, detail, "Ambil alatnya di petugas lab pada tanggal mulai.", user)
     if (step.final) {
       const body = `${row.applicant?.name}: ${detail}.`
       await notifyOfficer(row.lab?.officerId, { title: "Siapkan penyerahan alat", body, section: "penyerahan", open })
       await notifyRole(["WADEK"], { title: "Peminjaman alat disetujui", body, section: "proses", open })
     }
-    return
-  }
-
-  if (input.action === "takecard" || input.action === "givecard") {
-    if (user.role !== "KASUBAG_SARPRAS") throw forbidden()
-    const take = input.action === "takecard"
-    const row = await load(prisma)
-    if (!take && row.status === "SELESAI" && !loanCleared(row))
-      throw new ApiError("KTM/KTP baru boleh dikembalikan setelah Surat Bebas Pinjam terbit.", 409)
-    const { count } = await prisma.loan.updateMany({
-      where: {
-        id,
-        isWalkIn: false,
-        idCardHeld: !take,
-        status: take ? "DISETUJUI" : { in: ["SELESAI", "DIBATALKAN", "KEDALUWARSA"] },
-      },
-      data: { idCardHeld: take },
-    })
-    if (!count) throw stale()
-    await tellCard("alat", row, take, "Alatnya bisa diambil di petugas lab pada tanggal mulai.")
     return
   }
 
@@ -426,7 +368,7 @@ async function actOnLoan(id: number, input: Input, user: CurrentUser) {
       throw stale()
     if (wibTime() >= CHECKIN_CLOSE)
       throw new ApiError(
-        "Check-in ditutup pukul 09.00. Alat dilepas ke stok untuk hari ini, hubungi Laboran kalau tetap perlu.",
+        "Check-in ditutup pukul 09.00, jadi alat dianggap tidak dipinjam hari ini. Datang ke Laboran kalau tetap perlu.",
         409
       )
     const held = row.items.flatMap((i) => i.units.filter((u) => !u.returnedAt).map((u) => u.unitId))
@@ -442,6 +384,63 @@ async function actOnLoan(id: number, input: Input, user: CurrentUser) {
 
   if (!mayHandleLab(user, (await load(prisma)).lab?.officerId)) throw forbidden()
 
+  // Peminjam yang telat check-in datang ke Laboran, lalu pinjaman hari ini diaktifkan lagi
+  if (input.action === "activate") {
+    const row = await prisma.$transaction(
+      async (tx) => {
+        const loan = await load(tx)
+        const today = wibDate()
+        if (
+          loan.type !== "PENELITIAN" ||
+          loan.status !== "DIGUNAKAN" ||
+          wibDate(loan.startAt) > today ||
+          wibDate(loan.endAt) < today
+        )
+          throw stale()
+        if (wibTime() < CHECKIN_CLOSE)
+          throw new ApiError("Belum lewat pukul 09.00. Peminjam masih bisa check-in sendiri.", 409)
+        if (loan.checkIns.some((c) => c.date === today)) throw new ApiError("Hari ini sudah check-in", 409)
+        const unitIds = [...new Set(input.unitIds)]
+        const held = loan.items.flatMap((i) =>
+          i.units.filter((u) => !u.returnedAt).map((u) => ({ unitId: u.unitId, code: u.unit.code, item: i }))
+        )
+        const chosen = held.filter((u) => unitIds.includes(u.unitId))
+        if (chosen.length !== unitIds.length) throw new ApiError("Unit tidak sesuai pinjaman")
+        // Sejak 09.00 unitnya sudah dilepas, jadi bisa saja sudah dipakai orang lain
+        const taken = await tx.loanItemUnit.findFirst({
+          where: { unitId: { in: unitIds }, returnedAt: null, loanItem: { loanId: { not: id } } },
+          include: { unit: true },
+        })
+        if (taken) throw new ApiError(`${taken.unit.code} sudah dipinjam orang lain hari ini.`, 409)
+        if (loan.handedOverAt && wibDate(loan.handedOverAt) < today) {
+          const stock = await availability(tx, nowUntil(today, "23:59"))
+          for (const { equipmentId, equipment } of loan.items) {
+            const need = chosen.filter((u) => u.item.equipmentId === equipmentId).length
+            if (need > (stock.find((s) => s.id === equipmentId)?.available ?? 0))
+              throw new ApiError(`${equipment.name} sudah dipesan orang lain hari ini.`, 409)
+          }
+        }
+        await tx.loanCheckIn.create({
+          data: {
+            loanId: id,
+            date: today,
+            activatedById: user.id,
+            units: { create: unitIds.map((unitId) => ({ unitId })) },
+          },
+        })
+        return loan
+      },
+      { isolationLevel: "Serializable" }
+    )
+    await notifyUser(row.applicantId, {
+      title: "Pinjaman hari ini aktif lagi",
+      body: `${row.number} diaktifkan ${user.name} karena lewat batas check-in. Besok check-in sebelum pukul 09.00, ya.`,
+      section: "request",
+      open,
+    })
+    return
+  }
+
   if (input.action === "handover") {
     const row = await prisma.$transaction(
       async (tx) => {
@@ -449,8 +448,6 @@ async function actOnLoan(id: number, input: Input, user: CurrentUser) {
         const loan = await load(tx)
         const now = new Date()
         if (loan.status !== "DISETUJUI" || loan.endAt < now) throw stale()
-        if (!loan.idCardHeld)
-          throw new ApiError("KTM/KTP peminjam belum dititipkan ke Kasubag Sarpras.", 409)
         if (wibDate(loan.startAt) > wibDate(now))
           throw new ApiError("Alat baru bisa diserahkan pada tanggal mulai", 409)
         const picked = [...new Set(input.unitIds)]
@@ -518,12 +515,12 @@ async function actOnLoan(id: number, input: Input, user: CurrentUser) {
       await tx.loan.update({
         where: { id },
         data: complete
-          ? { status: "SELESAI", returnedAt: now, idCardHeld: loan.idCardHeld && !loan.isWalkIn }
+          ? { status: "SELESAI", returnedAt: now }
           : { status: "BELUM_LENGKAP", issueNote: input.issueNote },
       })
       const updated = await load(tx)
       if (complete)
-        await signFinished(tx, "alat", id, loanFacts(updated, "KEMBALI"), borrower(updated), input.strokes, signer)
+        await signFinished(tx, "alat", id, loanFacts(updated, "KEMBALI"), borrower(updated), input.present, signer)
       return updated
     })
     await tellReturned(row, open)
@@ -548,10 +545,10 @@ async function actOnLoan(id: number, input: Input, user: CurrentUser) {
       }
       await tx.loan.update({
         where: { id },
-        data: { status: "SELESAI", returnedAt: now, idCardHeld: loan.idCardHeld && !loan.isWalkIn, resolvedNote: input.note },
+        data: { status: "SELESAI", returnedAt: now, resolvedNote: input.note },
       })
       const updated = await load(tx)
-      await signFinished(tx, "alat", id, loanFacts(updated, "KEMBALI"), borrower(updated), input.strokes, signer)
+      await signFinished(tx, "alat", id, loanFacts(updated, "KEMBALI"), borrower(updated), input.present, signer)
       return updated
     })
     await tellReturned(row, open)
@@ -571,9 +568,7 @@ async function tellReturned(row: Awaited<ReturnType<typeof loadLoan>>, open: str
   await notifyUser(row.applicantId, {
     title: done ? "Pengembalian selesai" : "Pengembalian belum lengkap",
     body: done
-      ? row.isWalkIn
-        ? `${row.number} selesai. Ambil kembali KTM/KTP Anda di Laboran.`
-        : `${row.number} selesai. Ajukan Surat Bebas Pinjam untuk mengambil KTM/KTP di Kasubag Sarpras.`
+      ? `${row.number} selesai.${row.isWalkIn ? "" : " Surat Bebas Pinjam sudah bisa diajukan kalau diperlukan."}`
       : `${row.number}: ${row.issueNote}`,
     section: done && !row.isWalkIn ? "bebas-pinjam" : "request",
     open: done && !row.isWalkIn ? undefined : open,
@@ -646,7 +641,7 @@ async function actOnLetter(id: number, input: Input, user: CurrentUser) {
   await notifyUser(row.applicantId, {
     title: ok ? "Surat bebas pinjam terbit" : "Surat bebas pinjam ditolak",
     body: ok
-      ? `Nomor ${row.number}. Suratnya sudah bisa dibuka, dan KTM/KTP yang dititipkan bisa diambil di Kasubag.`
+      ? `Nomor ${row.number}. Suratnya sudah bisa dibuka.`
       : `Alasan: ${row.rejectReason}`,
     section: ok ? "dokumen" : "request",
   })

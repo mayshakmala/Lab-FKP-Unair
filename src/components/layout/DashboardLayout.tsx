@@ -42,19 +42,11 @@ export default function DashboardLayout({
 
   const avatar = initials(userName)
 
-  const { data: inbox, reload: reloadInbox } = useApi<Inbox>("/api/notifications")
+  const { data: inbox, reload: reloadInbox } = useApi<Inbox>("/api/notifications", true)
   const unread = inbox?.unread ?? 0
 
-  // Cek notifikasi baru saat pindah halaman, saat tab dibuka lagi, dan tiap menit
   useEffect(() => {
     reloadInbox()
-    const refresh = () => document.visibilityState === "visible" && reloadInbox()
-    const timer = setInterval(refresh, 60_000)
-    document.addEventListener("visibilitychange", refresh)
-    return () => {
-      clearInterval(timer)
-      document.removeEventListener("visibilitychange", refresh)
-    }
   }, [pathname, reloadInbox])
 
   const toggleNotifications = async () => {

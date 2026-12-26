@@ -37,7 +37,6 @@ export default function RegisterPage() {
   const [fileError, setFileError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
-  const [success, setSuccess] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirm, setShowConfirm] = useState(false)
 
@@ -106,29 +105,13 @@ export default function RegisterPage() {
         return
       }
 
-      setSuccess(true)
+      sessionStorage.setItem("akun-baru", JSON.stringify({ username: form.username, mode }))
+      router.push("/login")
     } catch {
       setError("Terjadi kesalahan. Silakan coba lagi.")
     } finally {
       setLoading(false)
     }
-  }
-
-  if (success) {
-    return (
-      <main className="auth-simple">
-        <div className="success-mark">
-          <Icon name="check" size={34} />
-        </div>
-        <h1>Pendaftaran selesai</h1>
-        <p>
-          Akun Anda sudah dibuat. Masuk untuk mulai mengajukan peminjaman.
-        </p>
-        <Button onClick={() => router.push("/login")}>
-          Masuk sekarang
-        </Button>
-      </main>
-    )
   }
 
   return (

@@ -1,8 +1,11 @@
 import type { Prisma } from "@prisma/client"
+import QRCode from "qrcode"
 import type { z } from "zod"
 import prisma from "@/lib/prisma"
+import { publicUrl } from "@/lib/public-url"
 import { ApiError, type CurrentUser } from "@/lib/http"
 import {
+  CHECKIN_CLOSE,
   LAB_CLOSE,
   isApplicant,
   requestKey,
@@ -13,7 +16,7 @@ import {
   type RequestDto,
   type TrackNode,
 } from "@/lib/flow"
-import { isSealValid, sign, verifyCode, type DocKind, type Signer } from "@/lib/signature"
+import { isSealValid, sign, signatureCode, type DocKind, type Signer } from "@/lib/signature"
 import { formatPeriod, formatSchedule, formatShortDate, formatTime, wibDate, wibTime } from "@/lib/time"
 import {
   BLOCKING_STATUSES,
@@ -24,7 +27,7 @@ import {
   toRange,
   type bookingSchema,
 } from "@/lib/booking"
-import { notifyOfficer, notifyUser } from "@/lib/notify"
+import { notifyOfficer, notifyRole, notifyUser } from "@/lib/notify"
 
 type Db = Prisma.TransactionClient
 
@@ -58,17 +61,7 @@ export const loanInclude = {
   members: { orderBy: { id: "asc" } },
   lab: true,
   roomBooking: { select: { id: true, number: true, status: true } },
-  applicant: {
-    select: {
-      ...person.select,
-      clearanceRequests: {
-        where: { status: "DISETUJUI" },
-        orderBy: { id: "desc" },
-        take: 1,
-        select: { decidedAt: true },
-      },
-    },
-  },
+  applicant: person,
   dosen: staff,
   laboran: staff,
   kasubag: staff,
@@ -80,7 +73,7 @@ export const loanInclude = {
       units: { orderBy: { id: "asc" }, include: { unit: { select: { code: true } } } },
     },
   },
-  checkIns: { include: { units: { select: { unitId: true } } } },
+  checkIns: { include: { units: { select: { unitId: true } }, activatedBy: staff } },
 } satisfies Prisma.LoanInclude
 
 export const letterInclude = {
@@ -237,20 +230,12 @@ export function roomDto(row: Room, user: CurrentUser): RequestDto {
 
   const track = approvalTrack(row)
   if (!STOPPED.includes(row.status)) {
-    if (research)
-      track.push({
-        label: "Titip KTM/KTP",
-        note: row.idCardHeld ? "Dititipkan di Kasubag" : finished ? "Sudah diambil" : approved ? "Serahkan ke Kasubag" : "",
-        at: null,
-        state: row.idCardHeld || finished ? "done" : approved ? "now" : "todo",
-      })
-    const waiting = approved && (!research || row.idCardHeld)
     track.push(
       {
         label: guard,
-        note: entered ? `Masuk, dicatat ${entered.staff.name}` : waiting ? "Menunggu kedatangan" : "",
+        note: entered ? `Masuk, dicatat ${entered.staff.name}` : approved ? "Menunggu kedatangan" : "",
         at: iso(entered?.at ?? null),
-        state: entered ? "done" : waiting ? "now" : "todo",
+        state: entered ? "done" : approved ? "now" : "todo",
       },
       {
         label: "Selesai",
@@ -275,18 +260,9 @@ export function roomDto(row: Room, user: CurrentUser): RequestDto {
   if (mayDecide(user, row)) actions.push("approve", "reject")
   if (row.applicantId === user.id && BLOCKING_STATUSES.includes(row.status) && row.startAt > new Date())
     actions.push("cancel")
-  if (user.role === "KASUBAG_SARPRAS") {
-    if (research && row.status === "DISETUJUI" && !row.idCardHeld) actions.push("takecard")
-    if (row.idCardHeld && [...STOPPED, "SELESAI"].includes(row.status)) actions.push("givecard")
-  }
   if (row.status === "DISETUJUI" && canGuard(user.role, row)) {
     if (inside) actions.push("exit")
-    else if (
-      wibDate(row.startAt) <= today &&
-      wibDate(row.endAt) >= today &&
-      (!research || row.idCardHeld)
-    )
-      actions.push("enter")
+    else if (wibDate(row.startAt) <= today && wibDate(row.endAt) >= today) actions.push("enter")
   }
   if (research && row.status === "DISETUJUI" && entered && !inside && mayHandleLab(user, row.lab.officerId))
     actions.push("finish")
@@ -304,6 +280,7 @@ export function roomDto(row: Room, user: CurrentUser): RequestDto {
     purpose: row.purpose,
     applicant: applicantDto(row.applicant),
     dosen: row.dosen?.name ?? null,
+    dosenId: row.dosenId,
     track,
     rejectReason: row.rejectReason,
     members: row.members.map(memberDto),
@@ -316,12 +293,6 @@ export function roomDto(row: Room, user: CurrentUser): RequestDto {
         : row.loans.map((loan) => ({ kind: "alat" as const, ...loan })),
     isResearch: research,
     isAfterHours: row.isAfterHours,
-    idCardHeld: row.idCardHeld,
-    idCardNote: row.idCardHeld
-      ? "Dititipkan di Kasubag sampai tanda bukti selesai terbit"
-      : research && row.status === "DISETUJUI"
-        ? "Belum dititipkan ke Kasubag"
-        : null,
     activity: row.activityType ? `${row.activityType}: ${row.activityName}` : null,
     visits: row.visits.map((v) => ({
       type: v.type,
@@ -344,12 +315,6 @@ const memberDto = (m: { name: string; identity: string }): Person => ({
   idCardFile: null,
 })
 
-// KTM/KTP peminjam alat baru boleh diambil setelah surat bebas pinjamnya terbit
-export const loanCleared = (row: Loan) => {
-  const letter = row.applicant?.clearanceRequests[0]
-  return !!letter?.decidedAt && !!row.returnedAt && letter.decidedAt >= row.returnedAt
-}
-
 export function loanDto(row: Loan, user: CurrentUser): RequestDto {
   const now = new Date()
   const today = wibDate(now)
@@ -358,26 +323,17 @@ export function loanDto(row: Loan, user: CurrentUser): RequestDto {
   const approved = row.status === "DISETUJUI"
   const mine = row.applicantId === user.id
   const finished = row.status === "SELESAI"
-  const cardReady = STOPPED.includes(row.status) || (finished && loanCleared(row))
 
   const track = row.isWalkIn
     ? [{ label: "Walk-in", note: "Datang langsung", at: iso(row.createdAt), state: "done" } as TrackNode]
     : approvalTrack(row)
   if (!STOPPED.includes(row.status)) {
-    if (!row.isWalkIn)
-      track.push({
-        label: "Titip KTM/KTP",
-        note: row.idCardHeld ? "Dititipkan di Kasubag" : handed ? "Sudah diambil" : approved ? "Serahkan ke Kasubag" : "",
-        at: null,
-        state: row.idCardHeld || handed ? "done" : approved ? "now" : "todo",
-      })
-    const waiting = approved && row.idCardHeld
     track.push(
       {
         label: "Diserahkan",
-        note: row.handedOverBy?.name ?? (waiting ? "Ambil di petugas lab" : ""),
+        note: row.handedOverBy?.name ?? (approved ? "Ambil di petugas lab" : ""),
         at: iso(row.handedOverAt),
-        state: handed ? "done" : waiting ? "now" : "todo",
+        state: handed ? "done" : approved ? "now" : "todo",
       },
       {
         label: "Dikembalikan",
@@ -406,17 +362,16 @@ export function loanDto(row: Loan, user: CurrentUser): RequestDto {
   const actions: Action[] = []
   if (mayDecide(user, row)) actions.push("approve", "reject")
   if (mayHandleLab(user, row.lab?.officerId)) {
-    if (approved && row.idCardHeld && wibDate(row.startAt) <= today) actions.push("handover")
+    if (approved && wibDate(row.startAt) <= today) actions.push("handover")
     if (row.status === "DIGUNAKAN") actions.push("return")
     if (row.status === "BELUM_LENGKAP") actions.push("resolve")
   }
-  if (user.role === "KASUBAG_SARPRAS" && !row.isWalkIn) {
-    if (approved && !row.idCardHeld) actions.push("takecard")
-    if (row.idCardHeld && cardReady) actions.push("givecard")
-  }
   if (mine && BLOCKING_STATUSES.includes(row.status)) actions.push("cancel")
-  if (mine && row.type === "PENELITIAN" && row.status === "DIGUNAKAN" && inPeriod && !checkIn)
-    actions.push("checkin")
+  if (row.type === "PENELITIAN" && row.status === "DIGUNAKAN" && inPeriod && !checkIn) {
+    if (mine && wibTime(now) < CHECKIN_CLOSE) actions.push("checkin")
+    // Lewat 09.00 hanya petugas lab yang bisa mengaktifkannya lagi
+    if (wibTime(now) >= CHECKIN_CLOSE && mayHandleLab(user, row.lab?.officerId)) actions.push("activate")
+  }
 
   return {
     kind: "alat",
@@ -431,6 +386,7 @@ export function loanDto(row: Loan, user: CurrentUser): RequestDto {
     purpose: row.purpose,
     applicant: applicantDto(row.applicant, { name: row.walkInName, identity: row.walkInIdentity }),
     dosen: row.dosen?.name ?? null,
+    dosenId: row.dosenId,
     track,
     rejectReason: row.rejectReason,
     members: row.members.map(memberDto),
@@ -440,20 +396,6 @@ export function loanDto(row: Loan, user: CurrentUser): RequestDto {
     related: row.roomBooking ? [{ kind: "ruang" as const, ...row.roomBooking }] : [],
     loanType: row.type,
     isWalkIn: row.isWalkIn,
-    idCardHeld: row.idCardHeld,
-    idCardNote: row.isWalkIn
-      ? row.idCardHeld
-        ? "Dititipkan di Laboran sampai alat kembali"
-        : null
-      : row.idCardHeld
-        ? cardReady
-          ? "Sudah bisa diambil di Kasubag"
-          : finished
-            ? "Dititipkan di Kasubag. Bisa diambil setelah Surat Bebas Pinjam terbit"
-            : "Dititipkan di Kasubag sampai Surat Bebas Pinjam terbit"
-        : approved
-          ? "Belum dititipkan ke Kasubag"
-          : null,
     issueNote: row.issueNote,
     resolvedNote: row.resolvedNote,
     items: row.items.map((i) => ({
@@ -468,7 +410,11 @@ export function loanDto(row: Loan, user: CurrentUser): RequestDto {
       })),
     })),
     checkInToday: checkIn
-      ? { at: checkIn.checkedAt.toISOString(), unitIds: checkIn.units.map((u) => u.unitId) }
+      ? {
+          at: checkIn.checkedAt.toISOString(),
+          unitIds: checkIn.units.map((u) => u.unitId),
+          activatedBy: checkIn.activatedBy?.name ?? null,
+        }
       : null,
     checkInCount: row.checkIns.length,
   }
@@ -538,6 +484,7 @@ export function letterDto(row: Letter, user: CurrentUser, context: LetterContext
     purpose: row.purpose,
     applicant: applicantDto(row.applicant),
     dosen: null,
+    dosenId: null,
     track: [
       { label: "Diajukan", note: "", at: iso(row.createdAt), state: "done" },
       {
@@ -575,10 +522,15 @@ export function canSee(
   if (OVERSEERS.includes(user.role)) return true
   if (isApplicant(user.role)) return row.applicantId === user.id
   if (user.role === "DOSEN") return row.dosenId === user.id
-  return kind === "ruang" && (row.status === "DISETUJUI" || row.status === "SELESAI")
+  return kind === "ruang" && (BLOCKING_STATUSES.includes(row.status) || row.status === "SELESAI")
 }
 
 const labStep = (step: string) => Number(/^LAB-(\d+)$/.exec(step)?.[1]) || 0
+
+async function signatureQr(id: number) {
+  const url = publicUrl(`/verifikasi/${signatureCode(id)}`)
+  return { url, qr: await QRCode.toString(url, { type: "svg", margin: 1, errorCorrectionLevel: "M" }) }
+}
 
 export async function loadSignatures(kind: DocKind, id: number, factsFor: (step: string) => object) {
   const rows = await prisma.documentSignature.findMany({
@@ -587,7 +539,16 @@ export async function loadSignatures(kind: DocKind, id: number, factsFor: (step:
   })
   const labIds = rows.map((row) => labStep(row.step)).filter(Boolean)
   const labs = labIds.length ? await prisma.lab.findMany({ where: { id: { in: labIds } } }) : []
-  return rows.map((row) => ({
+  // Pemohon menandatangani selesai atau walk-in langsung di depan petugas lab
+  const witnessOf = (step: string) => {
+    if (step === "KEMBALI_PEMOHON") return rows.find((row) => row.step === "KEMBALI")?.signerName ?? null
+    const handover = rows.find((row) => row.step === "SERAH")
+    const applicant = rows.find((row) => row.step === "PEMOHON")
+    const walkIn = kind === "alat" && !rows.some((row) => row.step === "LABORAN")
+    return step === "PEMOHON" && walkIn && applicant && handover ? handover.signerName : null
+  }
+  const signatures = rows.map(async (row) => ({
+    id: row.id,
     step: row.step,
     label:
       labs.find((lab) => lab.id === labStep(row.step))?.name.replace("Laboratorium", "Petugas Lab.") ??
@@ -595,9 +556,11 @@ export async function loadSignatures(kind: DocKind, id: number, factsFor: (step:
     name: row.signerName,
     identity: row.signerIdentity,
     signedAt: row.signedAt.toISOString(),
-    strokes: row.strokes,
+    witness: witnessOf(row.step),
     valid: isSealValid(kind, id, factsFor(row.step) as Record<string, unknown>, row),
+    ...(await signatureQr(row.id)),
   }))
+  return Promise.all(signatures)
 }
 
 // Anggota yang punya akun ikut ditampilkan KTM-nya supaya petugas bisa mencocokkan
@@ -645,21 +608,14 @@ export async function loadForVerification(kind: Kind, id: number) {
   return loadRequest(kind, id, system).catch(() => null)
 }
 
-export const documentUrl = (kind: DocKind, id: number) =>
-  new URL(
-    `/verifikasi/${verifyCode(kind, id)}`,
-    process.env.NEXTAUTH_URL || "http://localhost:3000"
-  ).href
-
 // ---------- Bantuan proses ----------
 
 export async function signerOf(db: Db, userId: number): Promise<Signer> {
   const user = await db.user.findUniqueOrThrow({
     where: { id: userId },
-    select: { id: true, name: true, username: true, role: true, nip: true, signature: true },
+    select: { id: true, name: true, username: true, role: true, nip: true },
   })
-  if (!user.signature) throw new ApiError("Buat tanda tangan digital Anda terlebih dahulu.", 422)
-  return { id: user.id, name: user.name, identity: isApplicant(user.role) ? user.username : (user.nip ?? ""), strokes: user.signature }
+  return { id: user.id, name: user.name, identity: isApplicant(user.role) ? user.username : (user.nip ?? "") }
 }
 
 // Alamat tercetak di formulir peminjaman alat, penelitian, dan surat bebas pinjam
@@ -762,8 +718,23 @@ export async function tellNewRoom(row: Room) {
     body: `${row.applicant.name} mengajukan ${row.lab.name}, ${formatSchedule(row.startAt, row.endAt)}.`,
     open: `ruang-${row.id}`,
   }
-  if (row.dosenId) await notifyUser(row.dosenId, { ...message, section: "" })
-  else await notifyOfficer(row.lab.officerId, { ...message, section: "persetujuan" })
+  await tellSubmitted(message, row.dosenId, row.lab.officerId)
+}
+
+// Pengajuan baru langsung sampai ke semua yang akan memprosesnya. Yang gilirannya
+// belum tiba cukup tahu, jadi pesannya menyebut sedang menunggu siapa.
+export async function tellSubmitted(
+  message: { title: string; body: string; open: string },
+  dosenId: number | null,
+  officerId: number | null | undefined
+) {
+  const waiting = { ...message, body: `${message.body} Menunggu persetujuan ${dosenId ? "dosen" : "Laboran"}.` }
+  if (dosenId) {
+    await notifyUser(dosenId, { ...message, section: "" })
+    await notifyOfficer(officerId, { ...waiting, section: "pemantauan" })
+  } else await notifyOfficer(officerId, { ...message, section: "persetujuan" })
+  await notifyRole(["KASUBAG_SARPRAS"], { ...waiting, section: "pemantauan" })
+  await notifyRole(["WADEK"], { ...waiting, section: "proses" })
 }
 
 // Pinjaman yang masih menghalangi Surat Bebas Pinjam: alat yang belum beres, dan

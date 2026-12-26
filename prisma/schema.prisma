@@ -23,7 +23,7 @@ model User {
   updatedAt    DateTime @updatedAt
   address      String?
   nip          String? // NIP/NIK staf dan dosen, tercetak di bawah tanda tangan
-  signature    String? // path SVG tanda tangan tersimpan, dipakai ulang saat menandatangani
+  signature    String? // goresan versi lama, tidak dipakai lagi
 
   passwordResetOtps PasswordResetOtp[]
 
@@ -43,6 +43,7 @@ model User {
   visitLogs         RoomVisitLog[]
   signatures        DocumentSignature[]
   notifications     Notification[]
+  activatedCheckIns LoanCheckIn[]
   acceptedReports   Report[]
 
   @@map("users")
@@ -113,7 +114,7 @@ model RoomBooking {
   status       String    @default("PENDING_DOSEN")
   dosenId      Int? // dosen pembimbing/pengajar. Kosong hanya untuk pemohon eksternal
   dosenAt      DateTime?
-  idCardHeld   Boolean   @default(false) // KTM/KTP dititipkan di Kasubag (penelitian/praktikum)
+  idCardHeld   Boolean   @default(false) // tidak dipakai lagi, dibiarkan supaya db:push tidak menghapus data
   laboranId    Int? // tahap 1: Laboran yang memutuskan
   laboranAt    DateTime?
   kasubagId    Int? // tahap 2: Kasubag yang memutuskan
@@ -213,7 +214,7 @@ model Loan {
   endAt          DateTime
   status         String    @default("PENDING_DOSEN")
   labId          Int? // semua alat dalam satu formulir berasal dari satu lab
-  roomBookingId  Int? // peminjaman lab yang diajukan sekaligus
+  roomBookingId  Int? // peminjaman lab yang memakai alat ini
   dosenId        Int?
   dosenAt        DateTime?
   laboranId      Int? // tahap 1: Laboran yang memutuskan
@@ -223,7 +224,8 @@ model Loan {
   rejectReason   String?
   handedOverById Int?
   handedOverAt   DateTime?
-  idCardHeld     Boolean   @default(false) // KTM/KTP dititipkan di Kasubag, atau di Laboran untuk walk-in
+  idCardHeld     Boolean   @default(false) // tidak dipakai lagi, dibiarkan supaya db:push tidak menghapus data
+  remindedOn     String? // YYYY-MM-DD, hari terakhir pengingat check-in dikirim
   returnedAt     DateTime?
   issueNote      String? // wajib jika BELUM_LENGKAP
   resolvedNote   String? // bagaimana masalah diselesaikan
@@ -293,13 +295,15 @@ model LoanItemUnit {
 
 // Check-in harian peminjaman PENELITIAN, maksimal satu per hari
 model LoanCheckIn {
-  id        Int      @id @default(autoincrement())
-  loanId    Int
-  date      String // YYYY-MM-DD, waktu Asia/Jakarta
-  checkedAt DateTime @default(now())
+  id            Int      @id @default(autoincrement())
+  loanId        Int
+  date          String // YYYY-MM-DD, waktu Asia/Jakarta
+  checkedAt     DateTime @default(now())
+  activatedById Int? // Laboran yang mengaktifkan setelah lewat 09.00
 
-  loan  Loan              @relation(fields: [loanId], references: [id], onDelete: Cascade)
-  units LoanCheckInUnit[]
+  loan        Loan              @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  activatedBy User?             @relation(fields: [activatedById], references: [id])
+  units       LoanCheckInUnit[]
 
   @@unique([loanId, date])
   @@map("loan_check_ins")
@@ -352,7 +356,7 @@ model DocumentSignature {
   signerId       Int? // kosong untuk pemohon walk-in tanpa akun
   signerName     String
   signerIdentity String   @default("") // NIM/NIP/NIK saat menandatangani
-  strokes        String // path SVG
+  strokes        String // goresan tangan versi lama, tetap ikut disegel. Sekarang kosong karena memakai QR
   signedAt       DateTime
   seal           String // HMAC atas isi dokumen saat ditandatangani
 

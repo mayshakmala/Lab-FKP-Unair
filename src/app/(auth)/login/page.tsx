@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useRouter } from "next/navigation"
 import { getSession, signIn } from "next-auth/react"
 import { Icon, Logo } from "@/components/lab/icons"
@@ -19,6 +19,24 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false)
   const [username, setUsername] = useState("")
   const [password, setPassword] = useState("")
+
+  const [created, setCreated] = useState(false)
+
+  // Baru selesai mendaftar: beri tahu, dan NIM-nya tidak perlu diketik lagi
+  useEffect(() => {
+    const saved = sessionStorage.getItem("akun-baru")
+    if (!saved) return
+    sessionStorage.removeItem("akun-baru")
+    const account: { username: string; mode: ApplicantMode } = JSON.parse(saved)
+    setUsername(account.username)
+    setMode(account.mode)
+    setCreated(true)
+  }, [])
+  useEffect(() => {
+    if (!created) return
+    const timer = setTimeout(() => setCreated(false), 8000)
+    return () => clearTimeout(timer)
+  }, [created])
 
   const usernameLabel = staff
     ? "ID Staf"
@@ -59,6 +77,11 @@ export default function LoginPage() {
 
   return (
     <main className="auth">
+      {created && (
+        <div className="toast" role="status">
+          <Icon name="check" /> Akun berhasil dibuat. Silakan masuk.
+        </div>
+      )}
       <section className="auth-brand">
         <BettaFish />
         <Logo />

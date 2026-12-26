@@ -138,7 +138,7 @@ export function RequestList({
   }, [search])
 
   const query = new URLSearchParams({ kind, view, q, status, page: String(page) })
-  const { data, error, reload } = useApi<ListData>(`/api/requests?${query}`)
+  const { data, error, reload } = useApi<ListData>(`/api/requests?${query}`, true)
   const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1
   const filtered = !!q || !!status
 

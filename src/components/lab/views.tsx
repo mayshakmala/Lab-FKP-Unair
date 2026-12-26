@@ -1,11 +1,11 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useSession } from "next-auth/react"
 import { Icon } from "@/components/lab/icons"
-import { MySignature } from "@/components/lab/signature"
+import { SignNote } from "@/components/lab/signature"
 import { EquipmentPhoto, checkInOpen } from "@/components/lab/forms"
-import { RequestList, RequestOpener, useOpenRequest } from "@/components/lab/request-list"
+import { RequestList, RequestOpener, RequestTable, useOpenRequest } from "@/components/lab/request-list"
 import {
   Alert,
   Button,
@@ -50,9 +50,9 @@ export function MyRequests() {
 }
 
 export function MyDocuments() {
-  const rooms = useApi<ListData>("/api/requests?kind=ruang")
-  const loans = useApi<ListData>("/api/requests?kind=alat")
-  const letters = useApi<ListData>("/api/requests?kind=surat")
+  const rooms = useApi<ListData>("/api/requests?kind=ruang", true)
+  const loans = useApi<ListData>("/api/requests?kind=alat", true)
+  const letters = useApi<ListData>("/api/requests?kind=surat", true)
   const all = [rooms, loans, letters]
   const items = all.flatMap((r) => r.data?.items ?? []).filter((item) => item.documentHref)
   const error = all.find((r) => r.error)?.error ?? ""
@@ -104,18 +104,18 @@ export function MyDocuments() {
 }
 
 export function MyCheckIn({ go }: { go: Go }) {
-  const { data, error, reload } = useApi<ListData>("/api/requests?kind=alat&view=research")
+  const { data, error, reload } = useApi<ListData>("/api/requests?kind=alat&view=research", true)
   const { setOpen } = useOpenRequest()
   return (
     <section>
       <PageHead
         title="Check-in Harian"
-        text="Pilih alat penelitian yang dipakai hari ini, paling lambat pukul 09.00."
+        text="Pilih alat penelitian yang dipakai hari ini, paling lambat pukul 09.00. Kalau belum, kami ingatkan pukul 07.00 lewat email dan notifikasi."
       />
       <ErrorAlert message={error} />
       {data && data.items.length > 0 && !checkInOpen() && (
         <Alert tone="warn" icon="clock">
-          Check-in hari ini sudah ditutup. Alat yang tidak di-check-in dilepas ke stok khusus untuk hari ini.
+          Check-in hari ini sudah ditutup. Alat yang tidak di-check-in dianggap tidak dipinjam hari ini. Masih perlu? Datang ke Laboran untuk diaktifkan lagi.
         </Alert>
       )}
       {!data ? (
@@ -133,7 +133,7 @@ export function MyCheckIn({ go }: { go: Go }) {
                 <Button
                   missing={
                     !checkInOpen()
-                      ? "Check-in hari ini ditutup pukul 09.00. Besok bisa lagi."
+                      ? "Check-in ditutup pukul 09.00. Datang ke Laboran untuk mengaktifkannya hari ini."
                       : item.actions.includes("checkin")
                         ? ""
                         : "Check-in dibuka mulai tanggal pinjam."
@@ -168,13 +168,37 @@ export function MyCheckIn({ go }: { go: Go }) {
 // ---------- Laboran ----------
 
 export function ResearchCheckIns() {
-  const { data, error, reload } = useApi<ListData>("/api/requests?kind=alat&view=research")
+  const [search, setSearch] = useState("")
+  const [q, setQ] = useState("")
+  useEffect(() => {
+    const timer = setTimeout(() => setQ(search.trim()), 300)
+    return () => clearTimeout(timer)
+  }, [search])
+  const { data, error, reload } = useApi<ListData>(
+    `/api/requests?${new URLSearchParams({ kind: "alat", view: "research", q })}`,
+    true
+  )
   const { setOpen } = useOpenRequest()
   return (
     <section>
-      <PageHead title="Check-in Penelitian" text={`${formatFullDate(new Date())}. Batas check-in pukul 09.00.`} />
+      <PageHead
+        title="Check-in Penelitian"
+        text={`${formatFullDate(new Date())}. Batas check-in pukul 09.00. Yang telat bisa Anda aktifkan lagi: cari NIM-nya, lalu buka pinjamannya.`}
+      />
       <ErrorAlert message={error} />
       <div className="panel">
+        <div className="table-tools">
+          <label className="search">
+            <Icon name="search" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Cari NIM atau nama"
+              aria-label="Cari NIM atau nama"
+            />
+          </label>
+        </div>
         {!data ? (
           !error && <Skeleton />
         ) : data.items.length ? (
@@ -188,7 +212,9 @@ export function ResearchCheckIns() {
                     <span className="avatar">{initials(item.applicant.name)}</span>
                     <span>
                       <strong>{item.applicant.name}</strong>
-                      <small>{item.title}</small>
+                      <small>
+                        {item.applicant.identity} · {item.title}
+                      </small>
                       {item.checkInToday && (
                         <small className="mono">
                           Dipakai: {units.filter((u) => used.includes(u.unitId)).map((u) => u.code).join(", ")}
@@ -197,10 +223,12 @@ export function ResearchCheckIns() {
                     </span>
                     <span className={`badge tone-${item.checkInToday ? "ok" : checkInOpen() ? "wait" : "bad"}`}>
                       {item.checkInToday
-                        ? `Check-in ${formatTime(item.checkInToday.at)}`
+                        ? `${item.checkInToday.activatedBy ? "Diaktifkan" : "Check-in"} ${formatTime(item.checkInToday.at)}`
                         : checkInOpen()
                           ? "Belum check-in"
-                          : "Tidak check-in, dilepas hari ini"}
+                          : item.actions.includes("activate")
+                            ? "Telat, bisa diaktifkan"
+                            : "Tidak dipinjam hari ini"}
                     </span>
                   </button>
                 </li>
@@ -208,7 +236,11 @@ export function ResearchCheckIns() {
             })}
           </ul>
         ) : (
-          <EmptyState icon="calendar" title="Tidak ada penelitian yang berjalan" />
+          <EmptyState
+            icon={q ? "search" : "calendar"}
+            title={q ? `Tidak ada penelitian berjalan untuk "${q}"` : "Tidak ada penelitian yang berjalan"}
+            description={q ? "Cek lagi NIM-nya. Alat yang belum diserahkan ada di menu Penyerahan Alat." : undefined}
+          />
         )}
       </div>
       <RequestOpener onChanged={reload} />
@@ -222,7 +254,7 @@ const DAY_END = 21
 export function Schedule() {
   const [date, setDate] = useState(wibDate())
   const labs = useApi<{ labs: { id: number; code: string; name: string }[] }>("/api/labs")
-  const { data, error, reload } = useApi<ListData>(`/api/requests?kind=ruang&date=${date}`)
+  const { data, error, reload } = useApi<ListData>(`/api/requests?kind=ruang&date=${date}`, true)
   const { setOpen } = useOpenRequest()
   const hour = (at: string) => {
     const [h, m] = formatTime(at).split(".").map(Number)
@@ -529,9 +561,27 @@ function AddEquipment({
 
 // ---------- Penjaga Lab dan Satpam ----------
 
+// Jadwal setelah hari ini, termasuk yang masih menunggu persetujuan
+function Upcoming() {
+  const { data } = useApi<ListData>("/api/requests?kind=ruang&view=incoming", true)
+  const { setOpen } = useOpenRequest()
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h3>Jadwal mendatang</h3>
+      </div>
+      {data?.items.length ? (
+        <RequestTable items={data.items} onOpen={setOpen} />
+      ) : (
+        <EmptyState icon="calendar" title="Belum ada pengajuan untuk hari-hari berikutnya" />
+      )}
+    </div>
+  )
+}
+
 export function LabUsers({ security }: { security: boolean }) {
   const [date, setDate] = useState(wibDate())
-  const { data, error, reload } = useApi<ListData>(`/api/requests?kind=ruang&date=${date}`)
+  const { data, error, reload } = useApi<ListData>(`/api/requests?kind=ruang&date=${date}`, true)
   const { setOpen } = useOpenRequest()
   const [busy, setBusy] = useState<number | null>(null)
   const [actionError, setActionError] = useState("")
@@ -575,14 +625,11 @@ export function LabUsers({ security }: { security: boolean }) {
             const last = item.visits![item.visits!.length - 1]
             const inside = last?.type === "MASUK"
             const leftToday = last?.type === "KELUAR" && wibDate(last.at) === date
-            const noCard = item.isResearch && item.status === "DISETUJUI" && !item.idCardHeld
             const [tone, label] = inside
               ? ["active", "Di dalam lab"]
               : item.status === "SELESAI" || leftToday
                 ? ["done", "Sudah keluar"]
-                : noCard
-                  ? ["bad", "KTM/KTP belum dititip"]
-                  : ["wait", "Belum datang"]
+                : ["wait", "Belum datang"]
             const action = item.actions.find((a) => a === "enter" || a === "exit")
             return (
               <article className={`panel guard-card${inside ? " inside" : ""}`} key={item.id}>
@@ -621,6 +668,7 @@ export function LabUsers({ security }: { security: boolean }) {
           />
         </div>
       )}
+      <Upcoming />
       <LabLocks key={JSON.stringify(data?.items.map((item) => item.visits?.length))} canLock />
       <RequestOpener onChanged={reload} />
     </section>
@@ -910,7 +958,6 @@ export function Reports({ canAccept }: { canAccept: boolean }) {
   const [labId, setLabId] = useState("")
   const [status, setStatus] = useState("")
   const [accepting, setAccepting] = useState(false)
-  const [signed, setSigned] = useState(false)
   const [busy, setBusy] = useState(false)
   const [actionError, setActionError] = useState("")
   const labs = useApi<{ labs: { id: number; code: string; name: string }[] }>("/api/labs")
@@ -1071,17 +1118,14 @@ export function Reports({ canAccept }: { canAccept: boolean }) {
           subtitle={`${kindLabel[kind]}, ${formatDate(fromWib(from))} – ${formatDate(fromWib(to))}`}
           onClose={() => setAccepting(false)}
           footer={
-            <Button onClick={accept} disabled={busy} missing={signed ? "" : "Simpan tanda tangan Anda dulu."}>
+            <Button onClick={accept} disabled={busy}>
               {busy ? "Memproses..." : "Tanda tangani laporan"}
             </Button>
           }
         >
           <ErrorAlert message={actionError} />
           <p>Angka ringkasannya dikunci saat ditandatangani. Laboran dan Kasubag akan diberi tahu.</p>
-          <div className="field">
-            <span>Tanda tangan Anda</span>
-            <MySignature onReady={setSigned} />
-          </div>
+          <SignNote />
         </Drawer>
       )}
     </section>
@@ -1128,7 +1172,7 @@ function ContactForm({ staff }: { staff: boolean }) {
       <div className="form-grid">
         {field("phone", "No. HP / WhatsApp")}
         {staff
-          ? field("nip", "NIP/NIK", "Tercetak di bawah tanda tangan Anda")
+          ? field("nip", "NIP/NIK", "Tercetak di bawah QR tanda tangan Anda")
           : field("address", "Alamat", "Tercetak di formulir peminjaman dan surat bebas pinjam")}
       </div>
       <ErrorAlert message={saveError} />
@@ -1151,16 +1195,7 @@ export function Profil() {
 
   return (
     <section className="form-page">
-      <PageHead title="Profil" text="Data akun dan tanda tangan digital Anda." />
-      <div className="panel form-card">
-        <h3>Tanda tangan digital</h3>
-        <p className="muted">
-          Cukup dibuat sekali. Dipakai setiap kali Anda menandatangani{" "}
-          {isApplicant ? "pengajuan" : "persetujuan"}, dan disegel supaya isi dokumennya tidak bisa diubah
-          diam-diam.
-        </p>
-        <MySignature />
-      </div>
+      <PageHead title="Profil" text="Data akun Anda." />
       <div className="panel form-card">
         <h3>Data pribadi</h3>
         <div className="form-grid">

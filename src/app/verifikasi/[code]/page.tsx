@@ -1,11 +1,12 @@
 import type { Metadata } from "next"
 import { Icon, Logo } from "@/components/lab/icons"
+import { Alert } from "@/components/lab/ui"
 import prisma from "@/lib/prisma"
-import { kindLabel, statusMeta, type SignatureDto } from "@/lib/flow"
+import { kindLabel, statusMeta, stepVerb, type SignatureDto } from "@/lib/flow"
 import { reportFacts } from "@/lib/report-facts"
 import { loadForVerification, loadSignatures } from "@/lib/requests"
-import { parseVerifyCode } from "@/lib/signature"
-import { formatDate, formatDateTime, fromWib } from "@/lib/time"
+import { parseSignatureCode, parseVerifyCode } from "@/lib/signature"
+import { formatDate, formatDateTime, formatFullDate, formatTime, fromWib } from "@/lib/time"
 
 export const dynamic = "force-dynamic"
 export const metadata: Metadata = {
@@ -21,9 +22,21 @@ type Result = {
   problem: string | null
 }
 
-async function check(code: string): Promise<Result | null> {
-  const target = parseVerifyCode(code)
-  if (!target) return null
+type Target = NonNullable<ReturnType<typeof parseVerifyCode>>
+
+// QR berisi satu tanda tangan. Kode dokumen lama tetap bisa dibuka.
+async function check(code: string) {
+  const id = parseSignatureCode(code)
+  if (!id) {
+    const target = parseVerifyCode(code)
+    return { result: target && (await load(target)), signature: null }
+  }
+  const row = await prisma.documentSignature.findUnique({ where: { id } })
+  const result = row && (await load({ kind: row.docType as Target["kind"], id: row.docId }))
+  return { result, signature: result?.signatures.find((s) => s.id === id) ?? null }
+}
+
+async function load(target: Target): Promise<Result | null> {
   if (target.kind === "laporan") {
     const report = await prisma.report.findUnique({ where: { id: target.id } })
     if (!report) return null
@@ -59,7 +72,7 @@ async function check(code: string): Promise<Result | null> {
 }
 
 export default async function VerifyPage({ params }: { params: { code: string } }) {
-  const result = await check(params.code)
+  const { result, signature } = await check(params.code)
   const broken = result?.signatures.some((s) => !s.valid)
   const problem = !result
     ? "Kode ini tidak cocok dengan dokumen mana pun."
@@ -67,7 +80,9 @@ export default async function VerifyPage({ params }: { params: { code: string } 
       ? "Isi dokumen berubah setelah ditandatangani."
       : !result.signatures.length
         ? "Dokumen ini tidak punya tanda tangan digital."
-        : result.problem
+        : signature
+          ? null
+          : result.problem
   return (
     <main className="auth-page">
       <section className="auth-card verify">
@@ -75,10 +90,25 @@ export default async function VerifyPage({ params }: { params: { code: string } 
         <div className={`verify-mark ${problem ? "bad" : "ok"}`}>
           <Icon name={problem ? "alert" : "check"} size={30} />
         </div>
-        <h1>{problem ? "Dokumen tidak sah" : "Dokumen asli dan sah"}</h1>
+        <h1>{problem ? "Tidak sah" : signature ? "Tanda tangan sah" : "Dokumen asli dan sah"}</h1>
         <p className="muted">
           {problem ?? "Isi dan semua tanda tangannya cocok dengan catatan Laboratorium FPK."}
         </p>
+        {signature && (
+          <div className="verify-signer">
+            <span>{stepVerb(signature.step)}</span>
+            <strong>{signature.name}</strong>
+            <span>
+              {signature.label}
+              {signature.identity && `, ${signature.identity}`}
+            </span>
+            <time>
+              {formatFullDate(signature.signedAt)}, pukul {formatTime(signature.signedAt)} WIB
+            </time>
+            {signature.witness && <small>Disetujui langsung di depan petugas lab {signature.witness}</small>}
+          </div>
+        )}
+        {signature && result?.problem && <Alert tone="warn">{result.problem}</Alert>}
         {result && (
           <>
             <dl className="details">
@@ -96,6 +126,7 @@ export default async function VerifyPage({ params }: { params: { code: string } 
                 </div>
               ))}
             </dl>
+            <h2 className="section-title">Semua tanda tangan di dokumen ini</h2>
             <ul className="lines">
               {result.signatures.map((s) => (
                 <li key={s.step}>

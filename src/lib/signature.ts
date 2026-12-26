@@ -27,7 +27,7 @@ type SignatureCore = {
   signedAt: Date
 }
 
-export type Signer = { id: number | null; name: string; identity: string; strokes: string }
+export type Signer = { id: number | null; name: string; identity: string }
 
 // Segel mencakup isi dokumen dan penandatangannya. Kalau salah satu diubah
 // langsung di database, segelnya tidak cocok lagi.
@@ -60,7 +60,7 @@ export async function sign(
     signerId: signer.id,
     signerName: signer.name,
     signerIdentity: signer.identity,
-    strokes: signer.strokes,
+    strokes: "",
     signedAt: new Date(),
   }
   await db.documentSignature.create({
@@ -77,7 +77,15 @@ export const isSealValid = (
 
 const PREFIX: Record<DocKind, string> = { ruang: "R", alat: "A", surat: "S", laporan: "L" }
 
-// Kode di QR. Tidak bisa ditebak tanpa kunci server.
+// Kode QR satu tanda tangan. Tidak bisa ditebak tanpa kunci server.
+export const signatureCode = (id: number) => `T${id}-${hmac(`tanda-tangan:${id}`).slice(0, 16)}`
+
+export function parseSignatureCode(code: string) {
+  const id = Number(/^T(\d{1,9})-[0-9a-f]{16}$/.exec(code)?.[1])
+  return id && same(signatureCode(id), code) ? id : null
+}
+
+// Kode QR satu dokumen, dari dokumen yang dicetak sebelum tiap tanda tangan punya QR sendiri
 export const verifyCode = (kind: DocKind, id: number) =>
   `${PREFIX[kind]}${id}-${hmac(`verifikasi:${kind}:${id}`).slice(0, 16)}`
 

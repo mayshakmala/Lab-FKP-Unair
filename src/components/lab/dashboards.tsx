@@ -42,6 +42,7 @@ function LatestRequests({
   onAll,
   showApplicant = true,
   onChanged,
+  opener = true,
 }: {
   title: string
   kinds: Kind[]
@@ -49,12 +50,13 @@ function LatestRequests({
   empty: string
   onAll: () => void
   showApplicant?: boolean
-  onChanged: () => void
+  onChanged?: () => void
+  opener?: boolean // satu halaman cukup satu pembuka request
 }) {
   const { setOpen } = useOpenRequest()
-  const ruang = useApi<{ items: RequestDto[] }>(kinds.includes("ruang") ? `/api/requests?kind=ruang&view=${view}` : null)
-  const alat = useApi<{ items: RequestDto[] }>(kinds.includes("alat") ? `/api/requests?kind=alat&view=${view}` : null)
-  const surat = useApi<{ items: RequestDto[] }>(kinds.includes("surat") ? `/api/requests?kind=surat&view=${view}` : null)
+  const ruang = useApi<{ items: RequestDto[] }>(kinds.includes("ruang") ? `/api/requests?kind=ruang&view=${view}` : null, true)
+  const alat = useApi<{ items: RequestDto[] }>(kinds.includes("alat") ? `/api/requests?kind=alat&view=${view}` : null, true)
+  const surat = useApi<{ items: RequestDto[] }>(kinds.includes("surat") ? `/api/requests?kind=surat&view=${view}` : null, true)
   const all = [ruang, alat, surat]
   const loading = all.some((r, i) => kinds.includes((["ruang", "alat", "surat"] as const)[i]) && !r.data && !r.error)
   const items = all
@@ -77,19 +79,21 @@ function LatestRequests({
       ) : (
         <EmptyState icon="clipboard" title={empty} />
       )}
-      <RequestOpener
-        onChanged={() => {
-          all.forEach((r) => r.reload())
-          onChanged()
-        }}
-      />
+      {opener && (
+        <RequestOpener
+          onChanged={() => {
+            all.forEach((r) => r.reload())
+            onChanged?.()
+          }}
+        />
+      )}
     </div>
   )
 }
 
 export function ApplicantDashboard({ go }: { go: Go }) {
   const { data, error, reload } =
-    useApi<Numbers<"pending" | "upcoming" | "toReturn" | "pickup" | "checkIns">>("/api/dashboard")
+    useApi<Numbers<"pending" | "upcoming" | "toReturn" | "pickup" | "checkIns">>("/api/dashboard", true)
   return (
     <>
       <Welcome text="Pinjam lab atau alat, lalu pantau posisinya sampai selesai.">
@@ -112,7 +116,7 @@ export function ApplicantDashboard({ go }: { go: Go }) {
       <section className="stats">
         <Stat label="Menunggu persetujuan" value={data?.pending} note="Lab dan alat" icon="clock" tone="gold" onClick={() => go("request")} />
         <Stat label="Jadwal lab disetujui" value={data?.upcoming} note="Yang akan datang" icon="calendar" onClick={() => go("request")} />
-        <Stat label="Alat siap diambil" value={data?.pickup} note="Titip KTM/KTP dulu ke Kasubag" icon="handover" tone="green" onClick={() => go("request")} />
+        <Stat label="Alat siap diambil" value={data?.pickup} note="Ambil di petugas lab" icon="handover" tone="green" onClick={() => go("request")} />
         <Stat label="Unit belum kembali" value={data?.toReturn} note="Sedang Anda bawa" icon="return" tone="sea" onClick={() => go("request")} />
       </section>
       <LatestRequests
@@ -128,7 +132,7 @@ export function ApplicantDashboard({ go }: { go: Go }) {
 }
 
 export function DosenDashboard({ go }: { go: Go }) {
-  const { data, error, reload } = useApi<Numbers<"rooms" | "loans" | "running">>("/api/dashboard")
+  const { data, error, reload } = useApi<Numbers<"rooms" | "loans" | "running">>("/api/dashboard", true)
   return (
     <>
       <Welcome text="Pengajuan mahasiswa yang mencantumkan Anda sebagai dosen pembimbing atau pengajar." />
@@ -152,7 +156,7 @@ export function DosenDashboard({ go }: { go: Go }) {
 
 export function LaboranDashboard({ go }: { go: Go }) {
   const { data, error, reload } =
-    useApi<Numbers<"pending" | "handover" | "dueToday" | "late" | "issues" | "research" | "checkedIn">>("/api/dashboard")
+    useApi<Numbers<"pending" | "handover" | "dueToday" | "late" | "issues" | "research" | "checkedIn" | "incoming">>("/api/dashboard", true)
   return (
     <>
       <Welcome text="Yang perlu dikerjakan hari ini.">
@@ -167,8 +171,9 @@ export function LaboranDashboard({ go }: { go: Go }) {
           </button>
         </Alert>
       )}
-      <section className="stats five">
+      <section className="stats three">
         <Stat label="Perlu keputusan" value={data?.pending} note="Lab, alat, dan surat" icon="clipboard" tone="gold" onClick={() => go("persetujuan")} />
+        <Stat label="Baru diajukan" value={data?.incoming} note="Masih menunggu dosen" icon="clock" onClick={() => go("pemantauan")} />
         <Stat label="Siap diserahkan" value={data?.handover} note="Mulai hari ini" icon="handover" tone="green" onClick={() => go("penyerahan")} />
         <Stat label="Kembali hari ini" value={data?.dueToday} note="Jatuh tempo" icon="return" tone="sea" onClick={() => go("pengembalian")} />
         <Stat label="Belum lengkap" value={data?.issues} note="Rusak, hilang, tertinggal" icon="alert" tone="red" onClick={() => go("pengembalian")} />
@@ -188,13 +193,21 @@ export function LaboranDashboard({ go }: { go: Go }) {
         onAll={() => go("persetujuan")}
         onChanged={reload}
       />
+      <LatestRequests
+        title="Sudah diajukan, belum sampai ke Anda"
+        kinds={["ruang", "alat"]}
+        view="incoming"
+        empty="Tidak ada pengajuan yang tertahan di tahap sebelumnya"
+        onAll={() => go("pemantauan")}
+        opener={false}
+      />
     </>
   )
 }
 
 export function KasubagDashboard({ go }: { go: Go }) {
   const { data, error, reload } =
-    useApi<Numbers<"rooms" | "afterHours" | "loans" | "letters" | "cards" | "approvedToday">>("/api/dashboard")
+    useApi<Numbers<"rooms" | "afterHours" | "loans" | "letters" | "incoming" | "approvedToday">>("/api/dashboard", true)
   return (
     <>
       <Welcome text="Semua yang di sini sudah disetujui Laboran dan menunggu keputusan Anda." />
@@ -203,7 +216,7 @@ export function KasubagDashboard({ go }: { go: Go }) {
         <Stat label="Peminjaman lab" value={data?.rooms} note={`${data?.afterHours ?? 0} melewati pukul 17.00`} icon="lab" tone="gold" onClick={() => go("persetujuan")} />
         <Stat label="Peminjaman alat" value={data?.loans} note="Menunggu keputusan" icon="box" tone="gold" onClick={() => go("persetujuan")} />
         <Stat label="Surat bebas pinjam" value={data?.letters} note="Petugas lab sudah lengkap" icon="certificate" tone="gold" onClick={() => go("persetujuan")} />
-        <Stat label="KTM/KTP dititipkan" value={data?.cards} note="Ada di Anda" icon="user" onClick={() => go("titipan")} />
+        <Stat label="Belum sampai ke Anda" value={data?.incoming} note="Masih di dosen atau Laboran" icon="clock" onClick={() => go("pemantauan")} />
         <Stat label="Disetujui hari ini" value={data?.approvedToday} note="Lab dan alat" icon="check" tone="green" onClick={() => go("riwayat")} />
       </section>
       <LatestRequests
@@ -213,6 +226,14 @@ export function KasubagDashboard({ go }: { go: Go }) {
         empty="Semua request sudah diputuskan"
         onAll={() => go("persetujuan")}
         onChanged={reload}
+      />
+      <LatestRequests
+        title="Sudah diajukan, belum sampai ke Anda"
+        kinds={["ruang", "alat"]}
+        view="incoming"
+        empty="Tidak ada pengajuan yang tertahan di tahap sebelumnya"
+        onAll={() => go("pemantauan")}
+        opener={false}
       />
     </>
   )
@@ -234,7 +255,7 @@ const compare = (now: number, before: number) =>
       : `${now > before ? "Naik" : "Turun"} dari ${before} bulan lalu`
 
 export function ViceDashboard({ go }: { go: Go }) {
-  const { data, error } = useApi<ViceData>("/api/dashboard")
+  const { data, error } = useApi<ViceData>("/api/dashboard", true)
   const now = data?.months[5]
   const before = data?.months[4]
   const maxHours = Math.max(1, ...(data?.labs ?? []).map((l) => l.hours))
@@ -312,7 +333,6 @@ export function ViceDashboard({ go }: { go: Go }) {
         kinds={["ruang", "alat"]}
         empty="Belum ada aktivitas"
         onAll={() => go("proses")}
-        onChanged={() => {}}
       />
     </>
   )
