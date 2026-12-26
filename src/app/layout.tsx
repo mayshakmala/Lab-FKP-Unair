@@ -1,15 +1,18 @@
 import type { Metadata } from "next"
+import { Providers } from "@/components/providers"
 import "./globals.css"
 
 export const metadata: Metadata = {
-  title: "FPK Lab Management",
+  title: "Sistem Peminjaman Laboratorium FPK UNAIR",
   description: "Fakultas Perikanan dan Kelautan Universitas Airlangga",
 }
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="id">
-      <body>{children}</body>
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   )
 }
