@@ -109,7 +109,9 @@ select { appearance: none; padding-right: 36px; background: #fff url("data:image
 .auth { min-height: 100vh; display: grid; grid-template-columns: minmax(400px, 1fr) 1.1fr; background: #fff; }
 .auth-brand { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: 40px; padding: 48px 9%; background: var(--deep); color: #fff; isolation: isolate; }
 .auth-brand::before, .welcome::before, .shell > aside::before { content: ""; position: absolute; inset: 0; z-index: -1; background: url("/kontur.svg") center / cover; opacity: .28; }
-.koi-pond { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
+.auth-brand { background: radial-gradient(90% 60% at 72% 8%, #0f6a7a 0, #0b4259 42%, transparent 100%), linear-gradient(#08304a, #041423 78%); }
+.auth-brand::before { background: linear-gradient(104deg, transparent 38%, #9fe9f01f 46%, transparent 52%, transparent 60%, #9fe9f017 66%, transparent 74%); opacity: 1; }
+.betta { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; pointer-events: none; }
 .auth-brand .brand img { width: 56px; height: 56px; }
 .auth-brand .tag { margin-bottom: 14px; color: var(--gold); font-weight: 600; }
 .auth-brand h1 { font-size: clamp(30px, 3.2vw, 44px); line-height: 1.15; letter-spacing: -.03em; margin-bottom: 18px; }

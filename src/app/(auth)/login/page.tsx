@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { getSession, signIn } from "next-auth/react"
 import { Icon, Logo } from "@/components/lab/icons"
-import { KoiPond } from "@/components/lab/koi-pond"
+import { BettaFish } from "@/components/lab/betta-fish"
 import { roleHome } from "@/lib/lab"
 
 type ApplicantMode = "MAHASISWA" | "EKSTERNAL"
@@ -60,7 +60,7 @@ export default function LoginPage() {
   return (
     <main className="auth">
       <section className="auth-brand">
-        <KoiPond />
+        <BettaFish />
         <Logo />
         <div>
           <div className="tag">Fakultas Perikanan dan Kelautan</div>
