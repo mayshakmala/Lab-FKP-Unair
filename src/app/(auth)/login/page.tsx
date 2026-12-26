@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { getSession, signIn } from "next-auth/react"
 import { Icon, Logo } from "@/components/lab/icons"
+import { KoiPond } from "@/components/lab/koi-pond"
 import { roleHome } from "@/lib/lab"
 
 type ApplicantMode = "MAHASISWA" | "EKSTERNAL"
@@ -59,6 +60,7 @@ export default function LoginPage() {
   return (
     <main className="auth">
       <section className="auth-brand">
+        <KoiPond />
         <Logo />
         <div>
           <div className="tag">Fakultas Perikanan dan Kelautan</div>
@@ -76,9 +78,6 @@ export default function LoginPage() {
       </section>
       <section className="auth-form-wrap">
         <div className="auth-form">
-          <div className="mobile-logo">
-            <Logo />
-          </div>
           <h2>{staff ? "Masuk sebagai staf" : "Masuk ke akun Anda"}</h2>
           <p className="muted">
             {staff
