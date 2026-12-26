@@ -66,6 +66,7 @@ export const roleMeta: Record<
     base: "/dashboard/laboran",
     menus: [
       { label: "Dashboard", section: "", icon: "grid", href: "/dashboard/laboran" },
+      { label: "Menunggu Persetujuan", section: "persetujuan", icon: "file", href: "/dashboard/laboran/persetujuan" },
       { label: "Pemantauan Peminjaman", section: "pemantauan", icon: "box", href: "/dashboard/laboran/pemantauan" },
       { label: "Jadwal Ruangan", section: "jadwal", icon: "calendar", href: "/dashboard/laboran/jadwal" },
       { label: "Peminjaman Walk-in", section: "walk-in", icon: "box", href: "/dashboard/laboran/walk-in" },

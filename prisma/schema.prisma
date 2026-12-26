@@ -8,21 +8,31 @@ datasource db {
 }
 
 model User {
-  id            Int       @id @default(autoincrement())
-  name          String
-  username      String    @unique
-  email         String    @unique
-  phone         String
-  passwordHash  String
-  role          String    @default("MAHASISWA")
-  institution   String?
-  studyProgram  String?
-  isFPK         Boolean   @default(true)
-  idCardPath    String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  id           Int      @id @default(autoincrement())
+  name         String
+  username     String   @unique
+  email        String   @unique
+  phone        String
+  passwordHash String
+  role         String   @default("MAHASISWA")
+  institution  String?
+  studyProgram String?
+  isFPK        Boolean  @default(true)
+  idCardPath   String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
 
   passwordResetOtps PasswordResetOtp[]
+
+  roomBookings      RoomBooking[]     @relation("BookingApplicant")
+  laboranBookings   RoomBooking[]     @relation("BookingLaboran")
+  kasubagBookings   RoomBooking[]     @relation("BookingKasubag")
+  loans             Loan[]            @relation("LoanApplicant")
+  laboranLoans      Loan[]            @relation("LoanLaboran")
+  kasubagLoans      Loan[]            @relation("LoanKasubag")
+  handedOverLoans   Loan[]            @relation("LoanHandover")
+  clearanceRequests ClearanceLetter[] @relation("ClearanceApplicant")
+  decidedClearances ClearanceLetter[] @relation("ClearanceDecider")
 
   @@map("users")
 }
@@ -36,8 +46,216 @@ model PasswordResetOtp {
   usedAt    DateTime?
   createdAt DateTime  @default(now())
 
-  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
   @@map("password_reset_otps")
+}
+
+// ---------- LAB & PEMINJAMAN RUANG ----------
+
+model Lab {
+  id       Int     @id @default(autoincrement())
+  code     String  @unique // contoh: B-205
+  name     String
+  isActive Boolean @default(true)
+
+  bookings RoomBooking[]
+
+  @@map("labs")
+}
+
+// status: PENDING_LABORAN -> PENDING_KASUBAG -> DISETUJUI
+//         atau DITOLAK | DIBATALKAN | SELESAI
+model RoomBooking {
+  id           Int       @id @default(autoincrement())
+  number       String    @unique // USE/FPK/2026/10/0001
+  applicantId  Int
+  labId        Int
+  startAt      DateTime
+  endAt        DateTime
+  purpose      String
+  isAfterHours Boolean   @default(false) // dihitung server: lewat 17.00
+  activityType String? // wajib jika isAfterHours
+  activityName String? // wajib jika isAfterHours
+  status       String    @default("PENDING_LABORAN")
+  laboranId    Int? // tahap 1: Laboran yang memutuskan
+  laboranAt    DateTime?
+  kasubagId    Int? // tahap 2: Kasubag yang memutuskan
+  kasubagAt    DateTime?
+  rejectReason String? // wajib jika DITOLAK
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  applicant User                @relation("BookingApplicant", fields: [applicantId], references: [id])
+  laboran   User?               @relation("BookingLaboran", fields: [laboranId], references: [id])
+  kasubag   User?               @relation("BookingKasubag", fields: [kasubagId], references: [id])
+  lab       Lab                 @relation(fields: [labId], references: [id])
+  members   RoomBookingMember[]
+
+  @@index([labId, startAt, endAt]) // untuk cek jadwal bentrok
+  @@index([applicantId])
+  @@index([status])
+  @@map("room_bookings")
+}
+
+model RoomBookingMember {
+  id        Int    @id @default(autoincrement())
+  bookingId Int
+  name      String
+  identity  String // NIM / NIP / NIK
+
+  booking RoomBooking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([bookingId])
+  @@map("room_booking_members")
+}
+
+// ---------- ALAT & PEMINJAMAN ALAT ----------
+
+// Stok tidak disimpan sebagai angka, tapi dihitung dari EquipmentUnit
+model Equipment {
+  id       Int     @id @default(autoincrement())
+  name     String  @unique
+  category String
+  photoUrl String?
+
+  units     EquipmentUnit[]
+  loanItems LoanItem[]
+
+  @@map("equipment")
+}
+
+// condition: BAIK | RUSAK | HILANG | PERAWATAN
+model EquipmentUnit {
+  id          Int    @id @default(autoincrement())
+  code        String @unique // contoh: MKS-001
+  equipmentId Int
+  condition   String @default("BAIK")
+
+  equipment Equipment      @relation(fields: [equipmentId], references: [id])
+  loanUnits LoanItemUnit[]
+
+  @@index([equipmentId])
+  @@map("equipment_units")
+}
+
+// type: HARIAN | PENELITIAN
+// status: PENDING_LABORAN -> PENDING_KASUBAG -> DISETUJUI -> DIGUNAKAN -> SELESAI
+//         atau DITOLAK | DIBATALKAN | BELUM_LENGKAP
+model Loan {
+  id             Int       @id @default(autoincrement())
+  number         String    @unique // LOAN/FPK/2026/10/0001
+  type           String
+  applicantId    Int? // kosong jika walk-in tanpa akun
+  isWalkIn       Boolean   @default(false)
+  walkInName     String?
+  walkInIdentity String?
+  startAt        DateTime
+  endAt          DateTime
+  status         String    @default("PENDING_LABORAN")
+  laboranId      Int? // tahap 1: Laboran yang memutuskan
+  laboranAt      DateTime?
+  kasubagId      Int? // tahap 2: Kasubag yang memutuskan
+  kasubagAt      DateTime?
+  rejectReason   String?
+  handedOverById Int?
+  handedOverAt   DateTime?
+  idCardHeld     Boolean   @default(false) // KTM/KTP sedang dititipkan
+  returnedAt     DateTime?
+  issueNote      String? // wajib jika BELUM_LENGKAP
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  applicant    User?         @relation("LoanApplicant", fields: [applicantId], references: [id])
+  laboran      User?         @relation("LoanLaboran", fields: [laboranId], references: [id])
+  kasubag      User?         @relation("LoanKasubag", fields: [kasubagId], references: [id])
+  handedOverBy User?         @relation("LoanHandover", fields: [handedOverById], references: [id])
+  items        LoanItem[]
+  members      LoanMember[]
+  checkIns     LoanCheckIn[]
+
+  @@index([applicantId])
+  @@index([status])
+  @@index([startAt, endAt])
+  @@map("loans")
+}
+
+model LoanMember {
+  id       Int    @id @default(autoincrement())
+  loanId   Int
+  name     String
+  identity String
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+  @@map("loan_members")
+}
+
+// Yang diminta pemohon: alat apa, berapa
+model LoanItem {
+  id          Int @id @default(autoincrement())
+  loanId      Int
+  equipmentId Int
+  quantity    Int
+
+  loan      Loan           @relation(fields: [loanId], references: [id], onDelete: Cascade)
+  equipment Equipment      @relation(fields: [equipmentId], references: [id])
+  units     LoanItemUnit[]
+
+  @@unique([loanId, equipmentId])
+  @@map("loan_items")
+}
+
+// Unit fisik yang diserahkan Laboran, plus kondisi saat kembali
+model LoanItemUnit {
+  id              Int       @id @default(autoincrement())
+  loanItemId      Int
+  unitId          Int
+  conditionOut    String    @default("BAIK")
+  conditionReturn String? // BAIK | RUSAK | HILANG
+  returnedAt      DateTime?
+
+  loanItem LoanItem      @relation(fields: [loanItemId], references: [id], onDelete: Cascade)
+  unit     EquipmentUnit @relation(fields: [unitId], references: [id])
+
+  @@unique([loanItemId, unitId])
+  @@index([unitId])
+  @@map("loan_item_units")
+}
+
+// Check-in harian peminjaman PENELITIAN, maksimal satu per hari
+model LoanCheckIn {
+  id        Int      @id @default(autoincrement())
+  loanId    Int
+  date      String // YYYY-MM-DD, waktu Asia/Jakarta
+  checkedAt DateTime @default(now())
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@unique([loanId, date])
+  @@map("loan_check_ins")
+}
+
+// ---------- SURAT BEBAS PINJAM ----------
+
+// status: PENDING | DISETUJUI | DITOLAK
+model ClearanceLetter {
+  id           Int       @id @default(autoincrement())
+  number       String?   @unique // diisi saat disetujui
+  applicantId  Int
+  purpose      String
+  note         String?
+  status       String    @default("PENDING")
+  decidedById  Int?
+  decidedAt    DateTime?
+  rejectReason String?
+  createdAt    DateTime  @default(now())
+
+  applicant User  @relation("ClearanceApplicant", fields: [applicantId], references: [id])
+  decidedBy User? @relation("ClearanceDecider", fields: [decidedById], references: [id])
+
+  @@index([applicantId])
+  @@map("clearance_letters")
 }

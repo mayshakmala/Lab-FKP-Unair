@@ -12,10 +12,8 @@ import {
   CheckIn,
   EquipmentForm,
   Laporan,
-  RoomForm,
 } from "@/components/lab/wizards"
 import {
-  Approvals,
   BebasPinjam,
   Dokumen,
   Inventaris,
@@ -24,6 +22,12 @@ import {
   Profil,
   Schedule,
 } from "@/components/lab/views"
+import {
+  DecisionHistory,
+  MyRoomBookings,
+  RoomApprovals,
+  RoomForm,
+} from "@/components/lab/room-booking"
 import { menuHref, roleMeta, type Role } from "@/lib/lab"
 
 export default function RoleView({
@@ -54,14 +58,7 @@ export default function RoleView({
       case "bebas-pinjam":
         return <BebasPinjam />
       case "request":
-        return (
-          <RequestTable
-            title="Request Saya"
-            empty
-            emptyTitle="Belum ada request"
-            emptyDescription="Peminjaman lab, peminjaman alat, dan surat bebas pinjam akan tampil di sini."
-          />
-        )
+        return <MyRoomBookings />
       case "dokumen":
         return <Dokumen />
     }
@@ -71,6 +68,8 @@ export default function RoleView({
     switch (section) {
       case "":
         return <LaboranDashboard go={go} />
+      case "persetujuan":
+        return <RoomApprovals stage="LABORAN" />
       case "pemantauan":
         return <RequestTable title="Pemantauan Peminjaman" />
       case "jadwal":
@@ -93,9 +92,9 @@ export default function RoleView({
       case "":
         return <PenyetujuDashboard go={go} />
       case "persetujuan":
-        return <Approvals />
+        return <RoomApprovals stage="KASUBAG" />
       case "riwayat":
-        return <RequestTable title="Riwayat Persetujuan" />
+        return <DecisionHistory />
     }
   }
 

@@ -199,3 +199,6 @@ h1 { font-size: 28px; } h2 { font-size: 24px; margin-bottom: 8px; } h3 { font-si
 @media (max-width: 430px) {
   .stats, .stats.five { grid-template-columns: 1fr; }.hide-mobile { display: none !important; }.form-actions { flex-direction: column-reverse; }.form-actions .btn { width: 100%; }.confirmation { padding: 35px 20px; }.return-item { flex-wrap: wrap; }.return-item select { margin-left: 28px; }.split { grid-template-columns: 1fr; }
 }
+
+.badge-menunggu-laboran, .badge-menunggu-kasubag { background: #fff3d5; color: #95600b; }
+.badge-ditolak { background: #fff0ec; color: #b6462f; }

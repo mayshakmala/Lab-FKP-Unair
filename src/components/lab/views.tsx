@@ -2,7 +2,7 @@
 
 import { useState } from "react"
 import { useSession } from "next-auth/react"
-import { Icon, Logo } from "@/components/lab/icons"
+import { Icon } from "@/components/lab/icons"
 import {
   Badge,
   Button,
@@ -11,87 +11,6 @@ import {
   ReviewCard,
 } from "@/components/lab/ui"
 import { equipment, initials } from "@/lib/lab"
-
-export function Approvals() {
-  const [approved, setApproved] = useState(false)
-  return (
-    <section>
-      <div className="page-heading">
-        <div>
-          <h2>Menunggu Persetujuan</h2>
-          <p>Tinjau seluruh pengajuan pemohon sebelum memutuskan.</p>
-        </div>
-      </div>
-      <div className="approval-layout">
-        <div className="panel approval-list">
-          <div className="tabs">
-            <button className="active">
-              Peminjaman Lab <b>7</b>
-            </button>
-            <button>
-              Peminjaman Alat <b>12</b>
-            </button>
-          </div>
-          {["Maysha Putri Ananda", "Rizky Pratama", "Dewi Lestari"].map(
-            (name, index) => (
-              <button className={index === 0 ? "selected" : ""} key={name}>
-                <div className="avatar">
-                  {name
-                    .split(" ")
-                    .map((part) => part[0])
-                    .join("")
-                    .slice(0, 2)}
-                </div>
-                <span>
-                  <b>{name}</b>
-                  <small>
-                    Laboratorium Kimia dan Analisis · {12 + index} Oktober
-                  </small>
-                </span>
-                <Badge>Pending</Badge>
-              </button>
-            ),
-          )}
-        </div>
-        <div className="panel approval-detail">
-          <div className="document-head">
-            <Logo />
-            <div>
-              <span>REQUEST PENGGUNAAN RUANG LAB</span>
-              <strong>USE/FPK/2026/10/0017</strong>
-            </div>
-          </div>
-          <ReviewCard kind="Peminjaman Lab · Di Luar Jam Kuliah" afterHours />
-          <div className="decision">
-            {approved ? (
-              <div className="approved-box">
-                <Icon name="check" />
-                <div>
-                  <strong>Request Disetujui</strong>
-                  <span>
-                    Tanda Tangan Digital dan verifikasi Barcode telah dibuat.
-                  </span>
-                </div>
-                <div className="qr">
-                  FPK
-                  <br />
-                  26017
-                </div>
-              </div>
-            ) : (
-              <>
-                <Button variant="danger">Reject</Button>
-                <Button onClick={() => setApproved(true)}>
-                  Approve Request
-                </Button>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    </section>
-  )
-}
 
 export function Pengembalian() {
   const [incomplete, setIncomplete] = useState(false)

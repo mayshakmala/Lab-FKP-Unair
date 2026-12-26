@@ -51,6 +51,60 @@ const staffAccounts = [
   },
 ]
 
+const labs = [
+  { code: "A-106", name: "Laboratorium Pendidikan Bioteknologi" },
+  { code: "B-101", name: "Laboratorium Nutrisi" },
+  { code: "B-102", name: "Laboratorium Pakan Alami" },
+  { code: "B-103", name: "Laboratorium Anatomi dan Budidaya" },
+  { code: "B-202", name: "Laboratorium Pengolahan Ikan" },
+  { code: "B-205", name: "Laboratorium Kimia dan Analisis" },
+  { code: "C-401", name: "Laboratorium Mikrobiologi" },
+]
+
+// Jumlah unit masih data contoh. Sesuaikan dengan inventaris asli.
+const equipmentList = [
+  {
+    name: "Mikroskop Binokuler",
+    category: "Peralatan optik",
+    prefix: "MKS",
+    total: 8,
+    photoUrl:
+      "https://images.unsplash.com/photo-1602052577122-f73b9710adba?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    name: "Gelas Beker 500 ml",
+    category: "Peralatan gelas",
+    prefix: "GLB",
+    total: 24,
+    photoUrl:
+      "https://images.unsplash.com/photo-1532187863486-abf9dbad1b69?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    name: "Timbangan Analitik",
+    category: "Pengukuran",
+    prefix: "TMB",
+    total: 4,
+    photoUrl:
+      "https://images.unsplash.com/photo-1581093458791-9d42e3cbd0e0?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    name: "pH Meter Digital",
+    category: "Pengukuran",
+    prefix: "PHM",
+    total: 10,
+    photoUrl:
+      "https://images.unsplash.com/photo-1576086213369-97a306d36557?auto=format&fit=crop&w=700&q=80",
+  },
+  {
+    name: "Serok Ikan",
+    category: "Budidaya Perairan",
+    prefix: "SRK",
+    total: 12,
+    photoUrl:
+      "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=700&q=80",
+  },
+]
+
 async function main() {
   console.log("🌱 Starting database seed...")
 
@@ -76,6 +130,33 @@ async function main() {
 
     console.log(`✅ Created ${staff.username} (${staff.role})`)
   }
+
+  for (const lab of labs) {
+    await prisma.lab.upsert({
+      where: { code: lab.code },
+      update: { name: lab.name },
+      create: lab,
+    })
+  }
+  console.log(`✅ ${labs.length} lab siap`)
+
+  for (const { prefix, total, ...data } of equipmentList) {
+    const equipment = await prisma.equipment.upsert({
+      where: { name: data.name },
+      update: {},
+      create: data,
+    })
+
+    for (let i = 1; i <= total; i++) {
+      const code = `${prefix}-${String(i).padStart(3, "0")}`
+      await prisma.equipmentUnit.upsert({
+        where: { code },
+        update: {},
+        create: { code, equipmentId: equipment.id },
+      })
+    }
+  }
+  console.log(`✅ ${equipmentList.length} jenis alat siap`)
 
   console.log("🎉 Seed completed!")
   console.log(`\nDefault password for all staff accounts: ${defaultPassword}`)

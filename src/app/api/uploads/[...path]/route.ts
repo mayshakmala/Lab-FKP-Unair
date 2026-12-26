@@ -1,46 +1,56 @@
 import { NextRequest, NextResponse } from "next/server"
-import { getServerSession } from "next-auth"
-import { authOptions } from "@/lib/auth"
 import { join } from "path"
 import { readFile } from "fs/promises"
-import { existsSync } from "fs"
+import prisma from "@/lib/prisma"
+import { getCurrentUser } from "@/lib/current-user"
 
 const UPLOAD_DIR = process.env.UPLOAD_DIR || "./uploads"
+const REVIEWER_ROLES = ["LABORAN", "KASUBAG_SARPRAS"]
+const CONTENT_TYPES: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  pdf: "application/pdf",
+}
 
 export async function GET(
-  req: NextRequest,
-  { params }: { params: Promise<{ path: string[] }> }
+  _req: NextRequest,
+  { params }: { params: { path: string[] } }
 ) {
-  try {
-    const session = await getServerSession(authOptions)
+  const user = await getCurrentUser()
+  if (!user) {
+    return NextResponse.json({ message: "Unauthorized" }, { status: 401 })
+  }
 
-    if (!session) {
-      return NextResponse.json({ message: "Unauthorized" }, { status: 401 })
-    }
+  const fileName = params.path[0]
+  // Hanya nama file biasa, supaya tidak bisa keluar dari folder uploads
+  if (params.path.length !== 1 || !/^[\w-]+\.\w+$/.test(fileName)) {
+    return NextResponse.json({ message: "File not found" }, { status: 404 })
+  }
 
-    const { path } = await params
-    const filePath = join(UPLOAD_DIR, ...path)
-
-    if (!existsSync(filePath)) {
+  // KTM/KTP hanya boleh dibuka pemiliknya dan petugas yang memeriksa
+  if (!REVIEWER_ROLES.includes(user.role)) {
+    const owned = await prisma.user.findFirst({
+      where: { id: user.id, idCardPath: { endsWith: fileName } },
+      select: { id: true },
+    })
+    if (!owned) {
       return NextResponse.json({ message: "File not found" }, { status: 404 })
     }
+  }
 
-    const fileBuffer = await readFile(filePath)
-
-    const extension = filePath.split(".").pop()?.toLowerCase()
-    let contentType = "application/octet-stream"
-    if (extension === "jpg" || extension === "jpeg") contentType = "image/jpeg"
-    else if (extension === "png") contentType = "image/png"
-    else if (extension === "pdf") contentType = "application/pdf"
-
-    return new NextResponse(fileBuffer, {
+  try {
+    const file = await readFile(join(UPLOAD_DIR, fileName))
+    const extension = fileName.split(".").pop()!.toLowerCase()
+    return new NextResponse(new Uint8Array(file), {
       headers: {
-        "Content-Type": contentType,
-        "Content-Disposition": `inline; filename="${path[path.length - 1]}"`,
+        "Content-Type": CONTENT_TYPES[extension] ?? "application/octet-stream",
+        "Content-Disposition": `inline; filename="${fileName}"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
       },
     })
-  } catch (error) {
-    console.error("File serve error:", error)
-    return NextResponse.json({ message: "Internal server error" }, { status: 500 })
+  } catch {
+    return NextResponse.json({ message: "File not found" }, { status: 404 })
   }
 }
